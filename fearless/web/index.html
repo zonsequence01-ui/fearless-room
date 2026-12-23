@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fearless Room · Series draft prep</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <strong>Fearless Room</strong>
+        <span class="sub">Series-level draft prep for League of Legends coaches</span>
+      </div>
+    </div>
+    <nav class="setup" id="setup">
+      <label>Our team <select id="teamA"></select></label>
+      <span class="vs">vs</span>
+      <label>Opponent <select id="teamB"></select></label>
+      <label>Format
+        <select id="bestOf"><option value="3">Bo3</option><option value="5" selected>Bo5</option></select>
+      </label>
+      <label>Fearless
+        <select id="mode"><option value="hard" selected>Hard</option><option value="soft">Soft</option><option value="off">Off</option></select>
+      </label>
+      <label>Our side G1
+        <select id="side"><option value="blue" selected>Blue</option><option value="red">Red</option></select>
+      </label>
+      <button class="primary" id="startBtn">Start series</button>
+    </nav>
+    <div class="status">
+      <span id="dataBadge" class="badge">…</span>
+      <button id="modelBtn" class="ghost">Model check</button>
+    </div>
+  </header>
+
+  <section class="seriesbar" id="seriesbar" hidden>
+    <div class="matchup">
+      <span class="team team-a" id="nameA"></span>
+      <span class="score" id="seriesScore"></span>
+      <span class="team team-b" id="nameB"></span>
+    </div>
+    <div class="gametabs" id="gameTabs"></div>
+    <div class="seriesactions">
+      <button id="replayBtn" class="ghost">Load past series…</button>
+      <button id="swapBtn" class="ghost" title="Switch sides for this game (only before the first action)">Swap sides</button>
+      <button id="undoBtn" class="ghost">Undo</button>
+      <button id="resetBtn" class="ghost">Reset game</button>
+      <a id="sheetLink" class="ghost btn" target="_blank" rel="noopener">Prep sheet</a>
+    </div>
+  </section>
+
+  <main class="layout" id="layout" hidden>
+    <aside class="panel team-panel" id="panelA"></aside>
+
+    <section class="center">
+      <div class="turnbar" id="turnbar"></div>
+      <div class="board" id="board"></div>
+      <div class="fearless-strip">
+        <div class="strip-title">Fearless vault <span id="vaultCount" class="muted"></span></div>
+        <div class="vault" id="vault"></div>
+      </div>
+      <div class="picker">
+        <div class="picker-head">
+          <input id="search" type="search" aria-label="Search champion" placeholder="Search champion, press Enter to lock in" autocomplete="off">
+          <div class="roles" id="roleFilter">
+            <button data-role="" class="active">All</button>
+            <button data-role="top">Top</button>
+            <button data-role="jungle">Jungle</button>
+            <button data-role="mid">Mid</button>
+            <button data-role="bottom">Bot</button>
+            <button data-role="support">Support</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="showLocked" checked> Show unavailable</label>
+        </div>
+        <div class="grid" id="champGrid"></div>
+      </div>
+    </section>
+
+    <aside class="panel right">
+      <div class="tabs" id="rightTabs">
+        <button data-tab="suggest" class="active">Suggestions</button>
+        <button data-tab="cards">How to win</button>
+        <button data-tab="win">Win estimate</button>
+        <button data-tab="scout">Scouting</button>
+        <button data-tab="plan">What-if</button>
+        <button data-tab="notes">Notes</button>
+      </div>
+      <div class="tabbody" id="tabSuggest"></div>
+      <div class="tabbody" id="tabCards" hidden></div>
+      <div class="tabbody" id="tabWin" hidden></div>
+      <div class="tabbody" id="tabScout" hidden></div>
+      <div class="tabbody" id="tabPlan" hidden></div>
+      <div class="tabbody" id="tabNotes" hidden></div>
+    </aside>
+  </main>
+
+  <section class="welcome" id="welcome">
+    <h1>Plan the whole series, not one draft at a time.</h1>
+    <p>Under Fearless Draft every champion picked earlier in a series is gone for the rest of it. Fearless Room tracks those locks across a Bo3 or Bo5, shows how deep each player's remaining pool is, and puts the opponent's draft tendencies and early-game habits next to the board, each with its sample size.</p>
+    <ol>
+      <li>Pick our team and the opponent, then start a series.</li>
+      <li>Run the draft in order. Locks carry into the next game automatically.</li>
+      <li>Or load a real past series to review how its Fearless games played out.</li>
+    </ol>
+  </section>
+
+  <dialog id="replayDlg">
+    <h2>Load a past series</h2>
+    <p class="muted">Recorded drafts fill earlier games so the Fearless vault matches what really happened.</p>
+    <div id="replayList" class="replay-list"></div>
+    <form method="dialog"><button class="ghost">Close</button></form>
+  </dialog>
+  <dialog id="modelDlg">
+    <h2>Win estimate: held-out check</h2>
+    <div id="modelBody"></div>
+    <form method="dialog"><button class="ghost">Close</button></form>
+  </dialog>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

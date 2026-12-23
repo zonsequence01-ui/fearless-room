@@ -1,0 +1,10 @@
+[project]
+name = "fearless-room"
+version = "0.1.0"
+description = "Series-level Fearless Draft prep room for League of Legends coaches"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

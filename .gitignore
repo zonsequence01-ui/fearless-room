@@ -1,0 +1,38 @@
+# Sky's The Limit 2026 hackathon data: licensed, must not be committed
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.duckdb
+data/*
+!data/.gitkeep
+demo-data/*
+!demo-data/.gitkeep
+
+# Python / Node
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+web-dist/
+
+# Local secrets
+.env
+
+# Research copies of hackathon data/index files stay out of the repo
+research/grid-starter/
+
+# Screenshots can contain GRID-derived results; keep them out of the public repo
+submission/screens/
+submission/*.mp4
+submission/*.webm
+submission/*.srt
+submission/video/
+
+# Internal working notes (not part of the submission)
+research/
+submission/REGISTRATION_STEPS.md
+submission/DEVPOST_DRAFT.md
+docs/PLAN.md
