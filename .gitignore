@@ -29,6 +29,8 @@ submission/screens/
 submission/*.mp4
 submission/*.webm
 submission/*.srt
+submission/*.ass
+submission/*.png
 submission/video/
 
 # Internal working notes (not part of the submission)
