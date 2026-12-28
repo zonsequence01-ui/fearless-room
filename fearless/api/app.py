@@ -5,10 +5,12 @@ import html
 import pathlib
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from fearless import __version__
+from fearless.analysis.brief import build_brief_data, render_brief_markdown
+from fearless.analysis.comp import comp_matchup, fearless_pool_heatmap
 from fearless.analysis.insights import how_to_win_cards, planner
 from fearless.analysis.macro import macro_profile
 from fearless.analysis.pools import pool_depth
@@ -96,12 +98,23 @@ def snapshot(sid: str, gn: int | None = None) -> dict:
             (bp if a["team_id"] == blue_team else rp).append(a["champion"])
         curve.append({"seq": a["seq"], "blue_win": model.predict(bp, rp, blue_team, red_team)["blue_win"]})
     a_is_blue = ss.side_of(ss.team_a, gn) == "blue"
+    block_a = _team_block(store, an, ss, ss.team_a, gn)
+    block_b = _team_block(store, an, ss, ss.team_b, gn)
+    comp = comp_matchup(ss.picks(gn, blue_team), ss.picks(gn, red_team))
+    heatmap = fearless_pool_heatmap(
+        store, ss.team_a, ss.team_b,
+        block_a["pools"], block_b["pools"],
+        set(block_a["fearless_locked"]), set(block_b["fearless_locked"]),
+        set(ss.bans(gn)),
+    )
     return {
         "series": ss.to_dict(),
         "game_number": gn,
         "source": store.source,
-        "team_a": _team_block(store, an, ss, ss.team_a, gn),
-        "team_b": _team_block(store, an, ss, ss.team_b, gn),
+        "team_a": block_a,
+        "team_b": block_b,
+        "comp": comp,
+        "heatmap": heatmap,
         "next_step": ss.next_step(gn),
         "draft_order": [{"index": i + 1, "side": s.value, "kind": k} for i, (s, k) in enumerate(DRAFT_ORDER)],
         "fearless_locked": ss.fearless_locked(gn),
@@ -288,6 +301,21 @@ def notes(sid: str, body: Note) -> dict:
 def whatif(sid: str, body: WhatIf) -> dict:
     store = load_store()
     return planner(store, get_analyzer(store), _series(sid), body.game_number, body.champions)
+
+
+@app.get("/api/series/{sid}/export")
+def export_brief(sid: str, format: str = "markdown"):
+    store = load_store()
+    snap = snapshot(sid)
+    brief = build_brief_data(store, snap)
+    if format == "json":
+        return brief
+    md = render_brief_markdown(brief)
+    return PlainTextResponse(
+        md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="fearless-brief-{sid}.md"'},
+    )
 
 
 @app.get("/series/{sid}/prep-sheet", response_class=HTMLResponse)

@@ -4,6 +4,14 @@ Series-level draft prep for League of Legends coaches, built for the Cloud9 x Je
 
 Fearless Draft removes every champion picked earlier in a series. Fearless Room plans the whole Bo3 or Bo5: it tracks the locks across games, counts each player's remaining comfort pool, puts opponent tendencies and early-game habits next to the board with sample sizes, and estimates the draft's win chance with a range.
 
+## Live Web Demo (Zero Install)
+
+Try the full interactive Fearless Draft + Macro Scouting experience directly in your browser (runs 100% client-side on synthetic demo data, no GRID data, no install required):
+
+👉 **https://zonsequence01-ui.github.io/fearless-room/**
+
+Click **"Jump to Game 3 Fearless Pinch (20 locks)"** on the landing screen to immediately inspect active Fearless locks, role pinch warnings, the 5-role pool heatmap, and live composition diagnostics.
+
 ## Features
 
 - Bo3 / Bo5 series board with the standard 20-step draft order, Hard or Soft Fearless, side swap per game
@@ -15,7 +23,10 @@ Fearless Draft removes every champion picked earlier in a series. Fearless Room 
 - Draft win estimate with bootstrap range and a held-out model check with calibration plot
 - What-if planner for pool depletion in later games
 - Replay of real past series with recorded sides
-- Coach notes and a printable series prep sheet
+- **Live Composition Diagnostics:** Real-time Blue vs Red AP/AD damage split, engage, frontline, early tempo, and late-game scaling insurance with actionable gap warnings (`FULL_AD`, `FULL_AP`, `LOW_ENGAGE`, `LOW_FRONTLINE`, `TIMER_COMP`)
+- **Cross-Game Fearless Power-Pool Heatmap:** 5-role × 2-team depletion matrix highlighting `SAFE / THIN / CRITICAL / CHOKED` role pinch targets
+- **One-Click Scouting Brief Export:** Download structured Markdown (`.md`), JSON (`.json`), or Printable HTML Prep Sheets
+- Coach notes and one-click Game 3 Fearless Pinch scenario loader
 - Demo mode on a synthetic league when the licensed data is not present
 
 ## Run it
@@ -79,3 +90,8 @@ Match data is from the official Sky's The Limit 2026 GRID data repository and is
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Documentation & Hackathon Write-Ups
+
+- [METHODOLOGY.md](./METHODOLOGY.md) — Analytical methodology, Fearless rules engine, Wilson intervals, Platt-calibrated held-out win model, and GRID data governance.
+- [AI_SHOWCASE.md](./AI_SHOWCASE.md) — JetBrains PyCharm 2025.3 tooling (`bin/inspect.sh`, `.idea/` run configurations) and AI-assisted workflow case study for the Bonus Prize.

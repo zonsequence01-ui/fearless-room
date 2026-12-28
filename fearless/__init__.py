@@ -1,3 +1,3 @@
-"""Fearless Room: series-level Fearless Draft preparation for LoL coaches."""
+"""Fearless Room: series-level Fearless Draft prep for League of Legends coaches."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

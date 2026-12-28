@@ -3,10 +3,25 @@ const $ = (id) => document.getElementById(id);
 const state = { sid: null, snap: null, teams: [], champs: [], role: "", tab: "suggest", scoutTeam: null, notesTimer: null };
 
 async function api(path, opts = {}) {
+  if (window.FEARLESS_ENGINE) {
+    return window.FEARLESS_ENGINE.handle(path, opts);
+  }
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
+}
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) });
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -50,9 +65,20 @@ function render(snap) {
   const s = snap.series;
   $("nameA").textContent = trim(snap.team_a.name); $("nameB").textContent = trim(snap.team_b.name);
   $("seriesScore").textContent = "Bo" + s.best_of + " · Fearless " + s.mode;
-  $("sheetLink").href = "/series/" + s.id + "/prep-sheet";
-  renderTabs(snap); renderTurn(snap); renderBoard(snap); renderVault(snap); renderGrid();
+  if (window.FEARLESS_ENGINE) {
+    $("sheetLink").href = "#prep-sheet";
+    $("sheetLink").onclick = (ev) => {
+      ev.preventDefault();
+      const htmlDoc = window.FEARLESS_ENGINE.prepSheetHtml(s.id);
+      const w = window.open("", "_blank");
+      if (w) { w.document.write(htmlDoc); w.document.close(); }
+    };
+  } else {
+    $("sheetLink").href = "/series/" + s.id + "/prep-sheet";
+  }
+  renderTabs(snap); renderTurn(snap); renderBoard(snap); renderComp(snap); renderVault(snap); renderGrid();
   renderTeamPanel($("panelA"), snap);
+  renderHeatmap(snap);
   renderRight(snap);
 }
 
@@ -169,7 +195,7 @@ function teamPanelHtml(t, label) {
 $("rightTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => {
   state.tab = b.dataset.tab;
   $("rightTabs").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
-  ["suggest", "cards", "win", "scout", "plan", "notes"].forEach((k) => ($("tab" + k[0].toUpperCase() + k.slice(1)).hidden = k !== state.tab));
+  ["suggest", "cards", "win", "heatmap", "scout", "plan", "notes"].forEach((k) => ($("tab" + k[0].toUpperCase() + k.slice(1)).hidden = k !== state.tab));
   if (state.snap) renderRight(state.snap);
 }));
 
@@ -286,4 +312,102 @@ $("modelBtn").onclick = async () => {
   $("modelDlg").showModal();
 };
 
-boot().catch((e) => toast("Could not load: " + e.message));
+
+/* ---------- comp diagnostics (v2) ---------- */
+function renderComp(s) {
+  const el = $("compStrip");
+  if (!el || !s.comp) return;
+  const blueName = s.team_a.side === "blue" ? s.team_a.name : s.team_b.name;
+  const redName = s.team_a.side === "red" ? s.team_a.name : s.team_b.name;
+  const card = (side, name, c) => {
+    const warnCls = c.damage_label === "AD-Heavy" || c.damage_label === "AP-Heavy" ? " warn" : "";
+    const warns = (c.warnings || []).map((w) =>
+      "<div class='comp-warn " + esc(w.severity) + "'>" + esc(w.text) + "</div>"
+    ).join("");
+    return "<div class='comp-card " + side + "'>" +
+      "<div class='comp-head'><span class='comp-id'>" + esc(name) + " · " + esc(c.identity) + "</span>" +
+      "<span class='comp-dmg" + warnCls + "'>" + c.ap_pct + "% AP / " + c.ad_pct + "% AD</span></div>" +
+      "<div class='dmg-bar' title='AP vs AD damage split'><span class='dmg-ap' style='width:" + c.ap_pct + "%'></span><span class='dmg-ad' style='width:" + c.ad_pct + "%'></span></div>" +
+      "<div class='comp-axes'>" +
+      "<div>Engage<strong>" + c.engage + "</strong></div>" +
+      "<div>Frontline<strong>" + c.frontline + "</strong></div>" +
+      "<div>Early<strong>" + c.early + "</strong></div>" +
+      "<div>Late<strong>" + c.late + "</strong></div>" +
+      "</div>" + (warns ? "<div class='comp-warns'>" + warns + "</div>" : "") +
+      "</div>";
+  };
+  const edges = (s.comp.edges || []).map((e) => "<span class='edge-pill'>" + esc(e) + "</span>").join("");
+  el.innerHTML = card("blue", blueName, s.comp.blue) + card("red", redName, s.comp.red) +
+    (edges ? "<div class='comp-edges'>" + edges + "</div>" : "");
+}
+
+/* ---------- pool heatmap (v2) ---------- */
+function renderHeatmap(s) {
+  const el = $("tabHeatmap");
+  if (!el || !s.heatmap) return;
+  const cell = (c) => {
+    const open = c.remaining_champs.length ? esc(c.remaining_champs.slice(0, 4).join(", ")) : "<i>No comfort picks left</i>";
+    return "<div class='hm-cell " + esc(c.pinch_risk) + "'>" +
+      "<div class='hm-top'><span>" + esc(c.player) + " (" + c.remaining_comfort + "/" + c.total_comfort + ")</span>" +
+      "<span class='hm-risk'>" + esc(c.pinch_risk) + "</span></div>" +
+      "<div class='hm-meta'>" + c.locked_count + " locked · " + c.banned_count + " banned</div>" +
+      "<div class='hm-champs'>" + open + "</div></div>";
+  };
+  const rows = (s.heatmap.rows || []).map((r) =>
+    "<tr><td><b>" + esc(r.role.toUpperCase()) + "</b></td><td>" + cell(r.team_a) + "</td><td>" + cell(r.team_b) + "</td></tr>"
+  ).join("");
+  el.innerHTML = "<p class='small muted'>Remaining comfort pool by role under active Fearless locks and current bans. Target THIN / CRITICAL roles to choke opponent options.</p>" +
+    "<table class='hm-table'><thead><tr><th>Role</th><th>" + esc(s.heatmap.team_a_name) + "</th><th>" + esc(s.heatmap.team_b_name) + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
+}
+
+/* ---------- export & quickstarts (v2) ---------- */
+$("exportMdBtn").onclick = async () => {
+  if (!state.sid) return;
+  try {
+    let md;
+    if (window.FEARLESS_ENGINE) {
+      md = window.FEARLESS_ENGINE.exportMarkdown(state.sid);
+    } else {
+      const res = await fetch("/api/series/" + state.sid + "/export?format=markdown");
+      if (!res.ok) throw new Error(res.statusText);
+      md = await res.text();
+    }
+    downloadFile("fearless-brief-" + state.sid + ".md", md, "text/markdown;charset=utf-8");
+  } catch (e) { toast(e.message); }
+};
+
+$("exportJsonBtn").onclick = async () => {
+  if (!state.sid) return;
+  try {
+    const data = await api("/api/series/" + state.sid + "/export?format=json");
+    downloadFile("fearless-brief-" + state.sid + ".json", JSON.stringify(data, null, 2), "application/json;charset=utf-8");
+  } catch (e) { toast(e.message); }
+};
+
+if ($("qsBo5Btn")) {
+  $("qsBo5Btn").onclick = () => $("startBtn").click();
+}
+if ($("qsPinchBtn")) {
+  $("qsPinchBtn").onclick = async () => {
+    try {
+      const s = await post("/api/series", {
+        team_a: $("teamA").value, team_b: $("teamB").value,
+        best_of: 5, mode: "hard", a_side_game1: "blue"
+      });
+      state.sid = s.series.id; state.scoutTeam = null;
+      $("welcome").hidden = true; $("seriesbar").hidden = false; $("layout").hidden = false;
+      render(s);
+      const past = await api("/api/team/" + s.team_a.team_id + "/series");
+      const bo5 = past.find((p) => p.games && p.games.length >= 3) || past[0];
+      if (bo5) {
+        const gTarget = Math.min(3, bo5.games.length);
+        render(await post("/api/series/" + s.series.id + "/replay", { series_id: bo5.series_id, through_game: gTarget }));
+      }
+      // Switch right tab to Pool Heatmap so judge sees Fearless pinch immediately
+      const hmBtn = document.querySelector("#rightTabs button[data-tab='heatmap']");
+      if (hmBtn) hmBtn.click();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+(window.FEARLESS_READY || Promise.resolve()).then(() => boot()).catch((e) => toast("Could not load: " + e.message));

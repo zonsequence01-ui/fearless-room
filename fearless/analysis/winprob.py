@@ -78,7 +78,12 @@ class WinModel:
         return np.array(feats), np.array(y), np.array(sid)
 
     def _fit(self):
+        import inspect
         from sklearn.linear_model import LogisticRegression
+
+        _use_alpha = 'alpha' in inspect.signature(LogisticRegression.__init__).parameters
+        def _lr(c_val: float, max_iter: int) -> LogisticRegression:
+            return LogisticRegression(alpha=1.0 / c_val, max_iter=max_iter) if _use_alpha else LogisticRegression(C=c_val, max_iter=max_iter)
 
         feats, y, sid = self._rows()
         series_ids = sorted(set(sid))
@@ -94,7 +99,7 @@ class WinModel:
 
         best = None
         for reg in (0.03, 0.1, 0.3, 1.0):
-            m = LogisticRegression(C=reg, max_iter=2000)
+            m = _lr(reg, 2000)
             m.fit(feats[tr], y[tr])
             p = m.predict_proba(feats[va])[:, 1]
             ll = _logloss(y[va], p)
@@ -105,7 +110,7 @@ class WinModel:
         m = best[2]
         pv = np.clip(m.predict_proba(feats[va])[:, 1], 1e-6, 1 - 1e-6)
         lv = np.log(pv / (1 - pv)).reshape(-1, 1)
-        platt = LogisticRegression(C=1e6, max_iter=1000)
+        platt = _lr(1e6, 1000)
         platt.fit(lv, y[va])
         self.platt_a = float(platt.coef_[0][0])
         self.platt_b = float(platt.intercept_[0])
@@ -130,7 +135,7 @@ class WinModel:
         }
 
         # refit on everything for serving, keep Platt params from validation
-        final = LogisticRegression(C=reg, max_iter=2000)
+        final = _lr(reg, 2000)
         final.fit(feats, y)
         self.coef = final.coef_[0]
         self.intercept = float(final.intercept_[0])
@@ -145,7 +150,7 @@ class WinModel:
         for _ in range(40):
             sample = brng.choice(sids, size=len(sids), replace=True)
             rows = [i for s in sample for i in by_sid[s]]
-            bm = LogisticRegression(C=reg, max_iter=1000)
+            bm = _lr(reg, 1000)
             try:
                 bm.fit(feats[rows], y[rows])
                 self.boot.append((bm.coef_[0], float(bm.intercept_[0])))

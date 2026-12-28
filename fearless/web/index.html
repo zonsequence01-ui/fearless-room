@@ -49,6 +49,8 @@
       <button id="swapBtn" class="ghost" title="Switch sides for this game (only before the first action)">Swap sides</button>
       <button id="undoBtn" class="ghost">Undo</button>
       <button id="resetBtn" class="ghost">Reset game</button>
+      <button id="exportMdBtn" class="ghost" title="Download Markdown Pre-Match Scouting Brief">Export .md</button>
+      <button id="exportJsonBtn" class="ghost" title="Download JSON Scouting Brief">Export .json</button>
       <a id="sheetLink" class="ghost btn" target="_blank" rel="noopener">Prep sheet</a>
     </div>
   </section>
@@ -59,6 +61,7 @@
     <section class="center">
       <div class="turnbar" id="turnbar"></div>
       <div class="board" id="board"></div>
+      <div class="comp-strip" id="compStrip"></div>
       <div class="fearless-strip">
         <div class="strip-title">Fearless vault <span id="vaultCount" class="muted"></span></div>
         <div class="vault" id="vault"></div>
@@ -85,6 +88,7 @@
         <button data-tab="suggest" class="active">Suggestions</button>
         <button data-tab="cards">How to win</button>
         <button data-tab="win">Win estimate</button>
+        <button data-tab="heatmap">Pool heatmap</button>
         <button data-tab="scout">Scouting</button>
         <button data-tab="plan">What-if</button>
         <button data-tab="notes">Notes</button>
@@ -92,6 +96,7 @@
       <div class="tabbody" id="tabSuggest"></div>
       <div class="tabbody" id="tabCards" hidden></div>
       <div class="tabbody" id="tabWin" hidden></div>
+      <div class="tabbody" id="tabHeatmap" hidden></div>
       <div class="tabbody" id="tabScout" hidden></div>
       <div class="tabbody" id="tabPlan" hidden></div>
       <div class="tabbody" id="tabNotes" hidden></div>
@@ -106,6 +111,10 @@
       <li>Run the draft in order. Locks carry into the next game automatically.</li>
       <li>Or load a real past series to review how its Fearless games played out.</li>
     </ol>
+    <div class="quickstarts">
+      <button class="primary" id="qsPinchBtn">Jump to Game 3 Fearless Pinch (20 locks)</button>
+      <button class="ghost" id="qsBo5Btn">Start fresh Bo5</button>
+    </div>
   </section>
 
   <dialog id="replayDlg">
