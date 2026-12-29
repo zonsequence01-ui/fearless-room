@@ -114,6 +114,20 @@
     });
   }
 
+  function comfortPools(pools) {
+    return pools.map((p) => {
+      const total = p.champions.reduce((sum, c) => sum + c.games, 0) || 1;
+      const champions = [];
+      let games = 0;
+      for (const c of p.champions) {
+        if (c.games < 2 || champions.length >= 6) break;
+        champions.push(c); games += c.games;
+        if (games / total >= 0.7 && champions.length >= 3) break;
+      }
+      return { ...p, champions };
+    });
+  }
+
   function analyzeComp(picks) {
     const n = picks.length;
     if (!n) return { count: 0, ap_pct: 50, ad_pct: 50, damage_label: "Pending", engage: 0, frontline: 0, early: 0, late: 0, identity: "Draft in progress", warnings: [] };
@@ -241,6 +255,48 @@
     const opp = ss.team_b;
     const tOpp = BUNDLE.tendencies[opp];
     const cards = [];
+    const rules = BUNDLE.historical_rules?.[opp] || [];
+    const counts = { hard: 0, soft: 0, off: 0, unknown: 0 };
+    for (const r of rules) counts[["hard", "soft", "off"].includes(r?.fearless) ? r.fearless : "unknown"]++;
+    const labels = { hard: "hard Fearless", soft: "soft Fearless", off: "off", unknown: "unknown" };
+    const active = Object.keys(labels).filter((mode) => counts[mode]);
+    let ruleText;
+    if (!active.length) ruleText = "Draft rules unknown.";
+    else if (active.length > 1) ruleText = "Draft rules: " + active.map((mode) => labels[mode] + " " + counts[mode]).join(", ") + ".";
+    else if (active[0] === "unknown") ruleText = "Draft rules unknown for all " + rules.length + " series.";
+    else if (active[0] === "off") ruleText = "Fearless off in all " + rules.length + " series.";
+    else ruleText = labels[active[0]][0].toUpperCase() + labels[active[0]].slice(1) + " in all " + rules.length + " series.";
+    const later = tOpp?.["3+"];
+    if (later && later.games >= 2 && later.picks?.length) {
+      const pick = later.picks[0];
+      cards.push({
+        kind: "fearless", title: teamName(opp) + " in Games 3+",
+        text: "In recorded Games 3+, " + teamName(opp) + "'s most common pick was " + pick.champion + " (" + pick.count + " of " + pick.n + " games, record " + pick.win.count + "–" + (pick.win.n - pick.win.count) + ").",
+        evidence: "Games 3+ played by " + teamName(opp) + ": " + pick.n + ". " + ruleText,
+        low_sample: pick.n < 5,
+      });
+    }
+    const target = tOpp?.["1"]?.picks?.[0]?.champion;
+    if (target) {
+      let takenN = 0, takenW = 0, keptN = 0, keptW = 0;
+      for (const series of Object.values(BUNDLE.series_by_id || {})) {
+        const games = series.games.slice().sort((a, b) => (a.game_number || 0) - (b.game_number || 0));
+        if (games.length < 2 || !games[0].teams.some((t) => t.team_id === opp)) continue;
+        const team = games[1].teams.find((t) => t.team_id === opp);
+        if (!team) continue;
+        if ((games[0].draft || []).some((d) => d.kind === "pick" && d.champion === target)) {
+          takenN++; if (team.won) takenW++;
+        } else {
+          keptN++; if (team.won) keptW++;
+        }
+      }
+      if (takenN >= 3 && keptN >= 3) cards.push({
+        kind: "fearless", title: teamName(opp) + "'s Game 2 record by Game 1 pick",
+        text: "When " + target + " was picked in Game 1 (by either side), " + teamName(opp) + " went " + takenW + "–" + (takenN - takenW) + " in Game 2. When it was not picked in Game 1, they went " + keptW + "–" + (keptN - keptW) + ".",
+        evidence: "Series with a Game 2: " + (takenN + keptN) + ". Observational comparison, not evidence of cause. " + ruleText,
+        low_sample: Math.min(takenN, keptN) < 5,
+      });
+    }
     if (tOpp && tOpp.all && tOpp.all.sides) {
       const b = tOpp.all.sides.blue, r = tOpp.all.sides.red;
       if (b && r && b.n >= 3 && r.n >= 3 && Math.abs((b.rate || 0) - (r.rate || 0)) >= 0.08) {
@@ -289,6 +345,10 @@
     return { count, n, rate: n ? count / n : null, ci_low, ci_high, low_sample: n < 5 };
   }
 
+  function championRoles(champion) {
+    return champion?.roles || (ROLES.includes(champion?.role) ? [champion.role] : []);
+  }
+
   function opponentOutlook(ss, gn) {
     const tendencies = BUNDLE.tendencies[ss.team_b] || {};
     const bucket = gn === 1 ? "1" : gn === 2 ? "2" : "3+";
@@ -297,13 +357,15 @@
     const n = historical.games || 0;
     const locked = new Set(fearlessLocked(ss, gn, ss.mode === "soft" ? ss.team_b : null));
     for (const action of ss.games[gn - 1]) locked.add(action.champion);
-    const rolesByChampion = new Map(BUNDLE.champions.map((c) => [c.name, c.role]));
-    const filled = new Set(picksInGame(ss, gn, ss.team_b).map((c) => rolesByChampion.get(c)));
+    const rolesByChampion = new Map(BUNDLE.champions.map((c) => [c.name, championRoles(c)]));
+    const filled = new Set(picksInGame(ss, gn, ss.team_b)
+      .map((c) => rolesByChampion.get(c) || []).filter((roles) => roles.length === 1).map((roles) => roles[0]));
     const picks = BUNDLE.outlook_picks?.[ss.team_b]?.[basis] || historical.picks || [];
     const rows = picks
-      .filter((r) => ROLES.includes(rolesByChampion.get(r.champion)) && !filled.has(rolesByChampion.get(r.champion)) && !locked.has(r.champion))
+      .map((r) => ({ ...r, role: (rolesByChampion.get(r.champion) || []).find((role) => !filled.has(role)) }))
+      .filter((r) => r.role && !locked.has(r.champion))
       .slice(0, 5)
-      .map(({ champion, count }) => ({ champion, role: rolesByChampion.get(champion), ...outlookRate(count, n) }));
+      .map(({ champion, role, count }) => ({ champion, role, ...outlookRate(count, n) }));
     const reason = rows.length ? null : n === 0
       ? "No historical picks are available for this opponent."
       : "None of their past picks are still open for an unfilled role.";
@@ -351,7 +413,7 @@
       heatmap,
       next_step: nextStep(ss, gn),
       draft_order: DRAFT_ORDER.map(([s, k], i) => ({ index: i + 1, side: s, kind: k })),
-      fearless_locked: Object.fromEntries(fearlessVault(ss, gn).map((v) => [v.champion, { game: v.game_number, team_id: v.team_id }])),
+      fearless_locked: ss.mode === "off" ? {} : Object.fromEntries(fearlessVault(ss, gn).map((v) => [v.champion, { game: v.game_number, team_id: v.team_id }])),
       unavailable: unavailable(ss, gn),
       suggestions: suggest(ss, gn),
       cards: howToWinCards(ss, gn, heatmap),
@@ -423,13 +485,32 @@
 
     if (p === "/api/status") return BUNDLE.status;
     if (p === "/api/teams") return BUNDLE.teams;
-    if (p === "/api/champions") return BUNDLE.champions;
+    if (p === "/api/champions") return BUNDLE.champions.map((c) => ({ ...c, roles: championRoles(c) }));
     if (p === "/api/model") return BUNDLE.model.metrics;
 
     let m;
     if ((m = p.match(/^\/api\/team\/([^/]+)\/tendencies$/))) return BUNDLE.tendencies[m[1]];
     if ((m = p.match(/^\/api\/team\/([^/]+)\/macro$/))) return BUNDLE.macro[m[1]];
-    if ((m = p.match(/^\/api\/team\/([^/]+)\/series$/))) return BUNDLE.team_series[m[1]] || [];
+    if ((m = p.match(/^\/api\/team\/([^/]+)\/shift$/))) {
+      const shift = BUNDLE.shifts[m[1]];
+      if (!shift) throw new Error("Unknown team");
+      const game = url.searchParams.get("game") ?? "3+";
+      if (!Object.hasOwn(shift.comparisons, game)) throw new Error("game must be 3, 4, 5, or 3+");
+      return { ...shift.comparisons[game], pivot_sample: shift.pivot_sample, role_pivots: shift.role_pivots };
+    }
+    if ((m = p.match(/^\/api\/team\/([^/]+)\/series$/))) {
+      const tid = m[1];
+      return (BUNDLE.team_series[tid] || []).map((ref) => {
+        if (typeof ref !== "string") return ref;
+        const series = BUNDLE.series_by_id[ref];
+        const opponent = series.games.flatMap((g) => g.teams).find((t) => t.team_id !== tid);
+        return {
+          series_id: series.series_id, event: series.event, date: series.date,
+          opponent: opponent ? opponent.name : "", rules: series.rules,
+          games: series.games.slice().sort((a, b) => (a.game_number || 0) - (b.game_number || 0)),
+        };
+      });
+    }
 
     if (p === "/api/series" && method === "POST") {
       if (body.team_a === body.team_b) throw new Error("Pick two different teams");
@@ -465,17 +546,22 @@
       const ss = SERIES[m[1]];
       const src = BUNDLE.series_by_id[body.series_id];
       if (!src) throw new Error("Unknown source series");
+      if (!Number.isInteger(body.through_game) || body.through_game < 1 || body.through_game > ss.best_of) throw new Error("Bad game number");
+      const games = src.games.slice().sort((a, b) => (a.game_number || 0) - (b.game_number || 0));
+      if (!games.length || games.some((g) => !g.teams.some((t) => t.team_id === ss.team_a))) throw new Error("Team A did not play every game in the source series");
       const limit = body.include_current ? body.through_game : body.through_game - 1;
-      src.games.slice(0, ss.best_of).forEach((g, idx) => {
+      ss.games = Array.from({ length: ss.best_of }, () => []);
+      ss.side_overrides = {};
+      if (ss.redo) ss.redo = [];
+      games.slice(0, ss.best_of).forEach((g, idx) => {
         const gn = idx + 1;
-        ss.games[gn - 1] = [];
         const aRec = g.teams.find((t) => t.team_id === ss.team_a);
-        if (aRec) ss.side_overrides[gn] = aRec.side;
+        if (aRec && ["blue", "red"].includes(aRec.side)) ss.side_overrides[gn] = aRec.side;
         if (gn > limit) return;
         for (const d of g.draft || []) {
           if (d.champion) {
             const tRec = g.teams.find((t) => t.team_id === d.team_id);
-            ss.games[gn - 1].push({ seq: d.seq, kind: d.kind, side: tRec ? tRec.side : "blue", team_id: d.team_id, champion: d.champion });
+            ss.games[gn - 1].push({ seq: d.seq, kind: d.kind, side: tRec ? tRec.side : "blue", team_id: d.team_id === ss.team_a ? ss.team_a : ss.team_b, champion: d.champion });
           }
         }
       });
@@ -485,12 +571,17 @@
     if ((m = p.match(/^\/api\/series\/([^/]+)\/whatif$/))) {
       const ss = SERIES[m[1]];
       const gn = body.game_number || ss.current;
-      const curPicks = picksInGame(ss, gn);
-      const extra = body.champions || [];
-      const lockedAfter = [...new Set([...fearlessLocked(ss, gn), ...curPicks, ...extra])];
-      const lset = new Set(lockedAfter);
-      const makeT = (tid) => ({ team_id: tid, name: teamName(tid), before: poolDepth(BUNDLE.pools[tid] || [], new Set(fearlessLocked(ss, gn)), new Set()), after: poolDepth(BUNDLE.pools[tid] || [], lset, new Set()) });
-      return { game_number: gn, locked_after: lockedAfter, teams: [makeT(ss.team_a), makeT(ss.team_b)] };
+      const team = body.team_id == null ? ss.team_a : body.team_id;
+      if (team !== ss.team_a && team !== ss.team_b) throw new Error("Team does not belong to this series");
+      const recorded = new Set(picksInGame(ss, gn));
+      const extra = ss.mode === "off" ? [] : (body.champions || []).filter((c) => !recorded.has(c));
+      const lockedNow = fearlessLocked(ss, gn).sort();
+      const lockedAfter = [...new Set([...fearlessLocked(ss, gn + 1), ...extra])].sort();
+      const makeT = (tid) => {
+        const pools = comfortPools(BUNDLE.pools[tid] || []);
+        return { team_id: tid, name: teamName(tid), before: poolDepth(pools, new Set(fearlessLocked(ss, gn, tid)), new Set()), after: poolDepth(pools, new Set([...fearlessLocked(ss, gn + 1, tid), ...(ss.mode === "hard" || tid === team ? extra : [])]), new Set()) };
+      };
+      return { locked_now: lockedNow, locked_after: lockedAfter, teams: [makeT(ss.team_a), makeT(ss.team_b)] };
     }
     throw new Error("Unsupported static route: " + p);
   }

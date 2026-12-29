@@ -9,7 +9,7 @@ import json
 import threading
 from collections import Counter, defaultdict
 
-from fearless.config import DATASET_PATH
+from fearless.config import DATASET_PATH, ROLES
 
 C9_NAME = "Cloud9 Kia"
 
@@ -26,6 +26,7 @@ class Store:
         self.series_by_id: dict[str, dict] = {}
         self.player_names: dict[str, str] = {}
         self.role_counts: dict[str, Counter] = defaultdict(Counter)
+        self.champion_games: Counter = Counter()
 
         for s in self.series:
             self.series_by_id[s["series_id"]] = s
@@ -38,6 +39,7 @@ class Store:
                 g["series_len"] = len(s["games"])
                 by_id = {t["team_id"]: t for t in g["teams"]}
                 g["by_id"] = by_id
+                played = set()
                 for t in g["teams"]:
                     ids_in_series.add(t["team_id"])
                     info = self.teams.setdefault(t["team_id"], {"team_id": t["team_id"], "names": Counter(), "games": 0, "wins": 0, "events": set()})
@@ -49,12 +51,16 @@ class Store:
                     for p in t["players"]:
                         if p.get("champion"):
                             self.champions.add(p["champion"])
+                            played.add(p["champion"])
                             self.player_names[p["player_id"]] = p["player"]
                             if p.get("role"):
                                 self.role_counts[p["champion"]][p["role"]] += 1
                 for d in g.get("draft", []):
                     if d.get("champion"):
                         self.champions.add(d["champion"])
+                        if d.get("kind") == "pick":
+                            played.add(d["champion"])
+                self.champion_games.update(played)
                 self.games.append(g)
             for tid in ids_in_series:
                 self.team_series[tid].append(s)
@@ -91,8 +97,20 @@ class Store:
         out.sort(key=lambda x: (-x["games"], x["name"]))
         return out
 
+    def champion_roles(self, champion: str) -> list[str]:
+        counts = self.role_counts.get(champion)
+        if not counts:
+            return []
+        primary = self.champ_role.get(champion)
+        total = self.champion_games[champion]
+        return ([primary] if primary in ROLES else []) + [
+            role for role in ROLES
+            if role != primary and counts[role] >= 2 and counts[role] * 100 >= total * 15
+        ]
+
     def champion_list(self) -> list[dict]:
-        return [{"name": c, "role": self.champ_role.get(c)} for c in sorted(self.champions)]
+        return [{"name": c, "role": self.champ_role.get(c), "roles": self.champion_roles(c)}
+                for c in sorted(self.champions)]
 
     def summary(self) -> dict:
         return {

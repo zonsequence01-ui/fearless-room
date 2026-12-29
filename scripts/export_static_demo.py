@@ -17,6 +17,7 @@ from fearless import __version__
 from fearless.analysis.comp import CHAMPION_PROFILES
 from fearless.analysis.macro import macro_profile
 from fearless.analysis.recommend import Analyzer
+from fearless.analysis.shift import late_series_shift
 from fearless.analysis.tendencies import priority_table, tendencies
 from fearless.analysis.winprob import WinModel
 from fearless.demo_data import generate_demo_dataset
@@ -25,6 +26,28 @@ from fearless.store import Store
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB = ROOT / "fearless" / "web"
 DOCS = ROOT / "docs"
+
+
+def serialize_series(store: Store, team_ids: list[str]) -> tuple[dict, dict]:
+    team_series = {}
+    series_by_id = {}
+    for tid in team_ids:
+        series = sorted(store.team_series.get(tid, []), key=lambda s: s.get("date") or "", reverse=True)
+        team_series[tid] = [s["series_id"] for s in series]
+        for s in series:
+            sid = s["series_id"]
+            if sid in series_by_id:
+                continue
+            games = []
+            # Keep source order so the browser can reproduce the original opponent name.
+            for g in s["games"]:
+                games.append({
+                    "game_number": g.get("game_number"),
+                    "teams": [{"team_id": t["team_id"], "name": t["name"].strip(), "side": t["side"], "won": t["won"]} for t in g["teams"]],
+                    "draft": g.get("draft", []),
+                })
+            series_by_id[sid] = {"series_id": sid, "event": s.get("event"), "date": s.get("date"), "rules": s.get("rules"), "games": games}
+    return team_series, series_by_id
 
 
 def main() -> None:
@@ -46,24 +69,15 @@ def main() -> None:
             team_tendencies[key]["picks"] = picks[:12]
     macro_by_team = {tid: macro_profile(store, tid) for tid in team_ids}
 
-    team_series = {}
-    series_by_id = {}
+    team_series, series_by_id = serialize_series(store, team_ids)
+    shifts = {}
     for tid in team_ids:
-        out = []
-        for s in store.team_series.get(tid, []):
-            games = []
-            for g in sorted(s["games"], key=lambda gm: gm.get("game_number") or 0):
-                games.append({
-                    "game_number": g.get("game_number"),
-                    "teams": [{"team_id": t["team_id"], "name": t["name"].strip(), "side": t["side"], "won": t["won"]} for t in g["teams"]],
-                    "draft": g.get("draft", []),
-                })
-            opp = next((t["name"].strip() for g in s["games"] for t in g["teams"] if t["team_id"] != tid), "")
-            item = {"series_id": s["series_id"], "event": s.get("event"), "date": s.get("date"), "opponent": opp, "games": games}
-            out.append(item)
-            series_by_id[s["series_id"]] = {"series_id": s["series_id"], "games": games}
-        out.sort(key=lambda x: x["date"] or "", reverse=True)
-        team_series[tid] = out[:15]
+        comparisons = {game: late_series_shift(store, tid, game) for game in ("3+", "3", "4", "5")}
+        pivots = {key: comparisons["3+"].pop(key) for key in ("pivot_sample", "role_pivots")}
+        for game in ("3", "4", "5"):
+            for key in pivots:
+                comparisons[game].pop(key)
+        shifts[tid] = {"comparisons": comparisons, **pivots}
 
     bundle = {
         "status": {
@@ -80,6 +94,8 @@ def main() -> None:
         "tendencies": tend_by_team,
         "outlook_picks": outlook_picks_by_team,
         "macro": macro_by_team,
+        "shifts": shifts,
+        "historical_rules": {tid: [s.get("rules") for s in store.team_series.get(tid, [])] for tid in team_ids},
         "team_series": team_series,
         "series_by_id": series_by_id,
         "model": {

@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
 
 from fearless.api.app import app
+from fearless.analysis.recommend import get_analyzer
+from fearless.series_state import SERIES
 from fearless.store import load_store
 
 client = TestClient(app)
@@ -36,6 +38,15 @@ def test_unknown_team_rejected():
     assert client.post("/api/series", json={"team_a": a, "team_b": a}).status_code == 400
 
 
+def test_side_override_snapshot_keeps_teams_opposite():
+    d = new_series()
+    sid = d["series"]["id"]
+    snapshot = client.post(f"/api/series/{sid}/side", json={"game_number": 2, "a_side": "blue"}).json()
+    assert snapshot["team_a"]["side"] == "blue"
+    assert snapshot["team_b"]["side"] == "red"
+    assert snapshot["next_step"]["team_id"] == snapshot["team_a"]["team_id"]
+
+
 def test_full_game_then_fearless_game_two():
     d = new_series()
     assert d["opponent_outlook"]["n"] >= 0
@@ -53,6 +64,23 @@ def test_full_game_then_fearless_game_two():
     assert d2["team_a"]["depth"] and d2["team_b"]["depth"]
     assert isinstance(d2["cards"], list)
     assert 0 <= d2["win"]["team_a_win"] <= 1
+
+
+def test_soft_ban_snapshot_and_suggestions_use_acting_teams_locks():
+    d = new_series(mode="soft")
+    sid = d["series"]["id"]
+    ss = SERIES[sid]
+    acting = ss.team_on_side("blue", 2)
+    opponent = ss.team_a if acting == ss.team_b else ss.team_b
+    own, other = [c["name"] for c in store.champion_list()[:2]]
+    ss.games[0] = [{"team_id": acting, "kind": "pick", "champion": own},
+                   {"team_id": opponent, "kind": "pick", "champion": other}]
+    snapshot = client.get(f"/api/series/{sid}?game=2").json()
+    assert own in snapshot["unavailable"]
+    assert other not in snapshot["unavailable"]
+    suggestions = get_analyzer(store).suggest(ss, 2, limit=len(store.champions))["cards"]
+    assert other in {c["champion"] for c in suggestions}
+    assert own not in {c["champion"] for c in suggestions}
 
 
 def test_undo_reset_notes_whatif_and_sheet():

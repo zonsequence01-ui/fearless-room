@@ -28,9 +28,9 @@ class SeriesState:
             self.games = [[] for _ in range(self.best_of)]
 
     def side_of(self, team: str, game_number: int) -> str:
-        if game_number in self.side_overrides:
-            return self.side_overrides[game_number]
         a_blue = (self.a_side_game1 == "blue") == (game_number % 2 == 1)
+        if game_number in self.side_overrides:
+            a_blue = self.side_overrides[game_number] == "blue"
         if team == self.team_a:
             return "blue" if a_blue else "red"
         return "red" if a_blue else "blue"
@@ -78,7 +78,7 @@ class SeriesState:
         if not champion:
             raise ValueError("No champion given")
         team = step["team_id"]
-        blocked = self.unavailable(gn, team if step["kind"] == "pick" else None)
+        blocked = self.unavailable(gn, team)
         # bans cannot target Fearless-locked champions either (they are already out)
         if champion in blocked:
             raise ValueError(f"{champion} is not available: {blocked[champion]}")

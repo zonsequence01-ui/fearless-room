@@ -16,6 +16,7 @@ from fearless.analysis.macro import macro_profile
 from fearless.analysis.outlook import opponent_outlook
 from fearless.analysis.pools import pool_depth
 from fearless.analysis.recommend import get_analyzer
+from fearless.analysis.shift import late_series_shift
 from fearless.analysis.tendencies import tendencies
 from fearless.analysis.winprob import get_model
 from fearless.fearless_rules import DRAFT_ORDER
@@ -57,6 +58,7 @@ class Note(BaseModel):
 class WhatIf(BaseModel):
     game_number: int = 1
     champions: list[str] = []
+    team_id: str | None = None
 
 
 def _series(sid: str) -> SeriesState:
@@ -108,6 +110,7 @@ def snapshot(sid: str, gn: int | None = None) -> dict:
         set(block_a["fearless_locked"]), set(block_b["fearless_locked"]),
         set(ss.bans(gn)),
     )
+    step = ss.next_step(gn)
     return {
         "series": ss.to_dict(),
         "game_number": gn,
@@ -116,10 +119,10 @@ def snapshot(sid: str, gn: int | None = None) -> dict:
         "team_b": block_b,
         "comp": comp,
         "heatmap": heatmap,
-        "next_step": ss.next_step(gn),
+        "next_step": step,
         "draft_order": [{"index": i + 1, "side": s.value, "kind": k} for i, (s, k) in enumerate(DRAFT_ORDER)],
         "fearless_locked": ss.fearless_locked(gn),
-        "unavailable": ss.unavailable(gn),
+        "unavailable": ss.unavailable(gn, step["team_id"] if step else None),
         "opponent_outlook": opponent_outlook(store, ss, gn),
         "suggestions": an.suggest(ss, gn),
         "cards": how_to_win_cards(store, an, ss, gn),
@@ -172,6 +175,16 @@ def team_macro(team_id: str) -> dict:
     if team_id not in store.teams:
         raise HTTPException(404, "Unknown team")
     return macro_profile(store, team_id)
+
+
+@app.get("/api/team/{team_id}/shift")
+def team_shift(team_id: str, game: str = "3+") -> dict:
+    store = load_store()
+    if team_id not in store.teams:
+        raise HTTPException(404, "Unknown team")
+    if game not in ("3", "4", "5", "3+"):
+        raise HTTPException(422, "game must be 3, 4, 5, or 3+")
+    return late_series_shift(store, team_id, game)
 
 
 @app.get("/api/team/{team_id}/series")
@@ -262,11 +275,17 @@ def replay(sid: str, body: LoadGame) -> dict:
     src = store.series_by_id.get(body.series_id)
     if src is None:
         raise HTTPException(404, "Unknown source series")
+    if not 1 <= body.through_game <= ss.best_of:
+        raise HTTPException(400, "Bad game number")
     games = sorted(src["games"], key=lambda gm: gm.get("game_number") or 0)
+    if not games or any(not any(t["team_id"] == ss.team_a for t in g["teams"]) for g in games):
+        raise HTTPException(400, "Team A did not play every game in the source series")
     limit = body.through_game if body.include_current else body.through_game - 1
+    ss.games = [[] for _ in range(ss.best_of)]
+    ss.side_overrides.clear()
+    ss.redo.clear()
     for i, g in enumerate(games[:ss.best_of]):
         gn = i + 1
-        ss.games[gn - 1] = []
         a_side = next((t["side"] for t in g["teams"] if t["team_id"] == ss.team_a), None)
         if a_side in ("blue", "red"):
             ss.side_overrides[gn] = a_side
@@ -276,7 +295,8 @@ def replay(sid: str, body: LoadGame) -> dict:
             if d.get("champion"):
                 side = next((t["side"] for t in g["teams"] if t["team_id"] == d["team_id"]), "blue")
                 ss.games[gn - 1].append({"seq": d["seq"], "kind": d["kind"], "side": side,
-                                         "team_id": d["team_id"], "champion": d["champion"]})
+                                         "team_id": ss.team_a if d["team_id"] == ss.team_a else ss.team_b,
+                                         "champion": d["champion"]})
     ss.current = min(body.through_game, ss.best_of)
     return snapshot(ss.id, ss.current)
 
@@ -302,7 +322,11 @@ def notes(sid: str, body: Note) -> dict:
 @app.post("/api/series/{sid}/whatif")
 def whatif(sid: str, body: WhatIf) -> dict:
     store = load_store()
-    return planner(store, get_analyzer(store), _series(sid), body.game_number, body.champions)
+    ss = _series(sid)
+    team_id = ss.team_a if body.team_id is None else body.team_id
+    if team_id not in (ss.team_a, ss.team_b):
+        raise HTTPException(400, "Team does not belong to this series")
+    return planner(store, get_analyzer(store), ss, body.game_number, body.champions, team_id)
 
 
 @app.get("/api/series/{sid}/export")

@@ -99,7 +99,7 @@ class Analyzer:
             return {"step": None, "cards": []}
         team = step["team_id"]
         opp = ss.team_b if team == ss.team_a else ss.team_a
-        blocked = ss.unavailable(game_number, team if step["kind"] == "pick" else None)
+        blocked = ss.unavailable(game_number, team)
         my_pools = self.pools(team)
         opp_pools = self.pools(opp)
         my_need = self.future_need(ss, game_number, my_pools)

@@ -18,7 +18,7 @@ Fearless Room combines **both Category 2 blueprints**—a **Modular Draft Organi
 Fearless Room is designed with strict separation between the coaching engine and licensed data:
 
 - **Local Pro Mode (FastAPI + Python 3.13 + SQLite cache):** Parses official GRID LoL event feeds (handling partial vs. full `seriesState`, `!` rollback events, and multi-session files) when `STL_DATA_DIR` is configured locally. Zero GRID data is ever committed, cached in git, or served publicly.
-- **Public Zero-Install Live Demo (GitHub Pages):** A deterministic synthetic league generator (`fearless/demo_data.py`) exports a self-contained static bundle (`docs/demo-bundle.json`) driven by a zero-backend browser engine (`docs/engine.js`) with full feature parity—allowing judges to test Game 1–5 Fearless locks, pool heatmaps, live comp diagnostics, calibrated win estimates, and Markdown/JSON brief exports directly in the browser.
+- **Public Zero-Install Live Demo (GitHub Pages):** A deterministic synthetic league generator (`fearless/demo_data.py`) exports a self-contained static bundle (`docs/demo-bundle.json`) driven by a zero-backend browser engine (`docs/engine.js`) with the same draft rules and scouting views, allowing judges to test Game 1–5 Fearless locks, pool heatmaps, live comp diagnostics, calibrated win estimates, and Markdown/JSON brief exports directly in the browser.
 
 ## 3. Core Analytical Methods
 
@@ -44,8 +44,14 @@ Fearless Room is designed with strict separation between the coaching engine and
 
 ### 3.6 Opponent Picks Still Open (`fearless/analysis/outlook.py`)
 - Lists up to five champions the opponent picked most often at the same stage of past series (Game 1, Game 2, or Game 3+), falling back to all of their games when that stage has fewer than 5.
-- Removes champions the opponent cannot pick now and roles they have already filled, and shows each row as a count out of the sample.
+- Removes champions the opponent cannot pick now and roles they have already filled, and shows each row as a count out of the sample with its 95% interval.
+- A champion also counts for a secondary role when it was played there in at least 2 games and 15% of its games. A flexible champion stays listed while any of its roles is open.
+
+### 3.7 Late-Series Shift and Role Pivots (`fearless/analysis/shift.py`)
+- Compares Game 1 with Games 3–5, or with Game 3, 4 or 5 alone, using only series that contain both. Rows show both counts and the change in percentage points, and champions seen fewer than 3 times across the two groups are left out.
+- Role pivots list, for each role, the champions a team played in later games after its most played champion in that role had been picked earlier in the same series. A role needs at least 3 such games.
+- Both views report the draft rules recorded for that history, or say the rules are unknown, and are presented as observed history.
 
 ## 4. Verification & Riot / GRID Compliance
-- **Automated Test Suite:** 44 unit and API integration tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
+- **Automated Test Suite:** 119 unit, API and Python/browser parity tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
 - **Data Governance:** 100% synthetic data in the public repo and live web demo; no GRID data, no Riot private APIs, no personal data.

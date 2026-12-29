@@ -21,9 +21,10 @@ Click **"Jump to Game 3 Fearless Pinch (20 locks)"** on the landing screen to im
 - Opponent picks still open: the opponent's most frequent past picks at this stage of a series that they can still take
 - How-to-win cards generated from the data, with counts, ranges and small-sample flags
 - Scouting and self-scouting: tendencies by game number, phase 1 bans, side records, early objectives
+- Late-series shift: how a team's picks and phase 1 bans change from Game 1 to Games 3–5 of the same series, plus the champions it played in each role after its usual pick was taken earlier in the series
 - Draft win estimate with bootstrap range and a held-out model check with calibration plot
-- What-if planner for pool depletion in later games
-- Replay of real past series with recorded sides
+- What-if planner for pool depletion in later games, following the selected Fearless mode
+- Replay of past series with recorded sides
 - **Live Composition Diagnostics:** Real-time Blue vs Red AP/AD damage split, engage, frontline, early tempo, and late-game scaling insurance with actionable gap warnings (`FULL_AD`, `FULL_AP`, `LOW_ENGAGE`, `LOW_FRONTLINE`, `TIMER_COMP`)
 - **Cross-Game Fearless Power-Pool Heatmap:** 5-role × 2-team depletion matrix highlighting `SAFE / THIN / CRITICAL / CHOKED` role pinch targets
 - **One-Click Scouting Brief Export:** Download structured Markdown (`.md`), JSON (`.json`), or Printable HTML Prep Sheets
@@ -61,6 +62,8 @@ Set `STL_DATA_DIR` if the data repo is somewhere else. See [docs/DATA.md](docs/D
 
 ## Tests
 
+119 tests cover the rules, analysis, API and parity between the Python backend and the browser demo. The parity tests need Node and are skipped without it.
+
 ```bash
 python -m pytest -q
 python scripts/ui_smoke.py http://127.0.0.1:8787   # headless browser check, needs Playwright and Chrome
@@ -76,7 +79,7 @@ fearless/
   demo_data.py          synthetic demo league
   store.py              in-memory index
   ingest/               GRID readers, dataset builder, role inference
-  analysis/             tendencies, pools, suggestions, cards, macro, win estimate
+  analysis/             tendencies, outlook, late-series shift, pools, suggestions, cards, macro, win estimate
   api/app.py            FastAPI app and prep sheet
   web/                  browser UI
 scripts/                run, data fetch, UI smoke test
@@ -96,4 +99,4 @@ MIT. See [LICENSE](LICENSE).
 ## Documentation & Hackathon Write-Ups
 
 - [METHODOLOGY.md](./METHODOLOGY.md) — Analytical methodology, Fearless rules engine, Wilson intervals, Platt-calibrated held-out win model, and GRID data governance.
-- [AI_SHOWCASE.md](./AI_SHOWCASE.md) — How JetBrains Junie CLI built the Opponent picks still open feature, for the Bonus Prize.
+- [AI_SHOWCASE.md](./AI_SHOWCASE.md) — How JetBrains Junie CLI was used to plan, build, review and test the latest features and fixes, for the Bonus Prize.

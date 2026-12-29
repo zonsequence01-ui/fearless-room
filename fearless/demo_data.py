@@ -80,7 +80,8 @@ def generate_demo_dataset(seed: int = 7, n_series: int = 120) -> dict:
                 "macro": macro,
             })
         series.append({"series_id": f"demo-{si}", "event": "Demo League - Split 1", "stage": "Regular Season",
-                       "date": f"2026-{1 + si % 9:02d}-{1 + si % 27:02d}", "games": games})
+                       "date": f"2026-{1 + si % 9:02d}-{1 + si % 27:02d}",
+                       "rules": {"fearless": "hard", "best_of": best_of}, "games": games})
     return {"source": "synthetic demo data", "series": series}
 
 

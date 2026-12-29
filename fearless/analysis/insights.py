@@ -1,9 +1,12 @@
 """Rule-generated coaching cards. Every card cites counts and sample sizes."""
 from __future__ import annotations
 
+from collections import Counter
+
 from fearless.analysis.macro import macro_profile
 from fearless.analysis.pools import pool_depth
 from fearless.analysis.recommend import Analyzer
+from fearless.analysis.shift import _rules_summary
 from fearless.analysis.tendencies import tendencies
 from fearless.series_state import SeriesState
 from fearless.store import Store
@@ -11,6 +14,16 @@ from fearless.store import Store
 
 def _pct(x: float | None) -> str:
     return "–" if x is None else f"{round(100 * x)}%"
+
+
+def _historical_rules(store: Store, team_id: str) -> str:
+    series = store.team_series.get(team_id, [])
+    counts = Counter()
+    for s in series:
+        rules = s.get("rules") or {}
+        mode = rules.get("fearless") if isinstance(rules, dict) else None
+        counts[mode if mode in ("hard", "soft", "off") else "unknown"] += 1
+    return _rules_summary(counts)
 
 
 def how_to_win_cards(store: Store, an: Analyzer, ss: SeriesState, game_number: int) -> list[dict]:
@@ -34,9 +47,9 @@ def how_to_win_cards(store: Store, an: Analyzer, ss: SeriesState, game_number: i
     if later["games"] >= 2 and later["picks"]:
         lp = later["picks"][0]
         cards.append({
-            "kind": "fearless", "title": f"{opp_name} in Games 3–5",
-            "text": f"Once Fearless has removed earlier picks, {opp_name}'s most common pick is {lp['champion']} ({lp['count']} of {lp['n']} games, record {lp['win']['count']}–{lp['win']['n'] - lp['win']['count']}).",
-            "evidence": f"Games 3–5 played by {opp_name}: {lp['n']}.",
+            "kind": "fearless", "title": f"{opp_name} in Games 3+",
+            "text": f"In recorded Games 3+, {opp_name}'s most common pick was {lp['champion']} ({lp['count']} of {lp['n']} games, record {lp['win']['count']}–{lp['win']['n'] - lp['win']['count']}).",
+            "evidence": f"Games 3+ played by {opp_name}: {lp['n']}. {_historical_rules(store, opp)}",
             "low_sample": lp["n"] < 5,
         })
 
@@ -69,7 +82,7 @@ def how_to_win_cards(store: Store, an: Analyzer, ss: SeriesState, game_number: i
                 "low_sample": False,
             })
 
-    # 4. fearless effect: opponent win rate in game 2 after losing a priority game-1 pick
+    # 4. game 2 record grouped by a game 1 pick
     effect = _fearless_effect(store, opp)
     if effect:
         cards.append(effect)
@@ -127,27 +140,31 @@ def _fearless_effect(store: Store, opp: str) -> dict | None:
         return None
     name = store.team_name(opp).strip()
     return {
-        "kind": "fearless", "title": f"Fearless effect on {name}'s Game 2",
+        "kind": "fearless", "title": f"{name}'s Game 2 record by Game 1 pick",
         "text": (f"When {target} was picked in Game 1 (by either side), {name} went {taken_w}–{taken_n - taken_w} in Game 2. "
                  f"When it was not picked in Game 1, they went {kept_w}–{kept_n - kept_w}."),
-        "evidence": f"Series with a Game 2: {taken_n + kept_n}. Small samples swing a lot; compare the ranges.",
+        "evidence": f"Series with a Game 2: {taken_n + kept_n}. Observational comparison, not evidence of cause. {_historical_rules(store, opp)}",
         "low_sample": min(taken_n, kept_n) < 5,
     }
 
 
-def planner(store: Store, an: Analyzer, ss: SeriesState, game_number: int, hypothetical: list[str]) -> dict:
+def planner(store: Store, an: Analyzer, ss: SeriesState, game_number: int, hypothetical: list[str], team_id: str | None = None) -> dict:
     """What-if: if these champions get picked in the current game, what is left for later games?"""
-    from fearless.analysis.pools import pool_depth
-
-    base_locked = set(ss.fearless_locked(game_number + 1, None))
-    after = base_locked | set(hypothetical) | set(
-        a["champion"] for a in ss.games[game_number - 1] if a["kind"] == "pick")
+    team_id = ss.team_a if team_id is None else team_id
+    if team_id not in (ss.team_a, ss.team_b):
+        raise ValueError("team_id must be a team in the series")
+    base_locked = set(ss.fearless_locked(game_number))
+    recorded = {a["champion"] for a in ss.games[game_number - 1] if a["kind"] == "pick"}
+    extra = set(hypothetical) - recorded if ss.mode != "off" else set()
+    after = set(ss.fearless_locked(game_number + 1)) | extra
     out: dict = {"locked_now": sorted(base_locked), "locked_after": sorted(after), "teams": []}
     for tid in (ss.team_a, ss.team_b):
         pools = an.pools(tid)
+        before_team = set(ss.fearless_locked(game_number, tid))
+        after_team = set(ss.fearless_locked(game_number + 1, tid)) | (extra if ss.mode == "hard" or (ss.mode == "soft" and tid == team_id) else set())
         out["teams"].append({
             "team_id": tid, "name": store.team_name(tid).strip(),
-            "before": pool_depth(pools, base_locked),
-            "after": pool_depth(pools, after),
+            "before": pool_depth(pools, before_team),
+            "after": pool_depth(pools, after_team),
         })
     return out

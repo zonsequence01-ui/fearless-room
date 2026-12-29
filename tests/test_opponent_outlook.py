@@ -41,6 +41,62 @@ def sample_store():
     return make_store([(3, names[:6 - i]) for i in range(6)] + [(2, ["Foxtrot"])] * 2)
 
 
+def flex_store():
+    observations = (
+        [("Flex", "top")] * 17 + [("Flex", "mid")] * 3
+        + [("BelowShare", "top")] * 18 + [("BelowShare", "mid")] * 2
+        + [("UnknownShare", "top")] * 8 + [("UnknownShare", "mid")] * 2 + [("UnknownShare", None)] * 4
+        + [("TwoGames", "top")] * 8 + [("TwoGames", "mid")] * 2
+        + [("OneOff", "top")] * 3 + [("OneOff", "mid")]
+        + [("TopOnly", "top")] * 5 + [("MidOnly", "mid")] * 5
+        + [("Rare", "jungle"), ("Unknown", None)]
+    )
+    data = make_store([(1, [champion]) for champion, _ in observations], {})
+    for series, (_, role) in zip(data.series, observations):
+        game = series["games"][0]
+        game["teams"][1]["team_id"] = "F"
+        game["teams"][1]["players"][0]["role"] = role
+        game["draft"][0]["team_id"] = "F"
+    return Store({"series": data.series}, "demo")
+
+
+def test_flex_roles_and_conservative_outlook():
+    store = flex_store()
+    champions = {c["name"]: c for c in store.champion_list()}
+    assert champions["Flex"] == {"name": "Flex", "role": "top", "roles": ["top", "mid"]}
+    assert champions["BelowShare"]["roles"] == ["top"]
+    assert champions["UnknownShare"]["roles"] == ["top"]
+    assert champions["TwoGames"]["roles"] == ["top", "mid"]
+    assert champions["OneOff"]["roles"] == ["top"]
+    assert champions["Rare"]["roles"] == ["jungle"]
+    assert champions["Unknown"]["roles"] == []
+
+    ss = SeriesState("A", "F")
+    ss.games[0] = [action("F", "pick", "Flex")]
+    rows = opponent_outlook(store, ss, 1)["rows"]
+    assert {row["champion"] for row in rows} >= {"TopOnly", "MidOnly"}
+
+    ss.games[0] = [action("F", "pick", "TopOnly")]
+    rows = {row["champion"]: row for row in opponent_outlook(store, ss, 1)["rows"]}
+    assert rows["Flex"]["role"] == "mid"
+    assert "BelowShare" not in rows and "OneOff" not in rows
+    assert "Unknown" not in rows
+
+    ss.games[0].append(action("F", "pick", "MidOnly"))
+    assert "Flex" not in {row["champion"] for row in opponent_outlook(store, ss, 1)["rows"]}
+
+
+def test_champion_endpoint_exposes_flex_roles(monkeypatch):
+    from fastapi.testclient import TestClient
+    from fearless.api.app import app
+
+    store = flex_store()
+    monkeypatch.setattr("fearless.api.app.load_store", lambda: store)
+    response = TestClient(app).get("/api/champions")
+    assert response.status_code == 200
+    assert response.json() == store.champion_list()
+
+
 def test_unavailable_champions_and_filled_opponent_roles_are_excluded():
     ss = SeriesState("A", "B")
     ss.games[0] = [action("A", "pick", "Alpha")]
@@ -139,18 +195,32 @@ def test_browser_outlook_matches_python_for_draft_states():
     assert opponent_outlook(sparse, ss, 2)["basis"] == "all"
     assert opponent_outlook(sparse, ss, 2)["rows"][0]["low_sample"]
     add_case(ss, 2, sparse)
-    fixture_history = tendencies(sparse, "B", pick_limit=None)
-    fixture = {"champions": sparse.champion_list(), "tendencies": fixture_history,
-               "picks": {key: [{"champion": p["champion"], "count": p["count"]}
-                               for p in fixture_history[key]["picks"]] for key in ("all", "1", "2", "3+")}}
+
+    flex = flex_store()
+    for selected in (["Flex"], ["TopOnly"], ["TopOnly", "MidOnly"], ["Unknown"], []):
+        ss = SeriesState("A", "F")
+        ss.games[0] = [action("F", "pick", c) for c in selected]
+        add_case(ss, 1, flex)
+
+    fixtures = {}
+    for data, team in ((sparse, "B"), (flex, "F")):
+        history = tendencies(data, team, pick_limit=None)
+        fixtures[team] = {"tendencies": history,
+                          "picks": {key: [{"champion": p["champion"], "count": p["count"]}
+                                          for p in history[key]["picks"]] for key in ("all", "1", "2", "3+")}}
+    champions = store.champion_list() + sparse.champion_list() + flex.champion_list()
 
     js = """
 const fs = require('fs');
 const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 const bundle = JSON.parse(fs.readFileSync('docs/demo-bundle.json', 'utf8'));
-bundle.champions.push(...payload.fixture.champions);
-bundle.tendencies.B = payload.fixture.tendencies;
-bundle.outlook_picks.B = payload.fixture.picks;
+bundle.champions = payload.champions;
+delete bundle.champions.find((c) => c.name === 'Rare').roles;
+delete bundle.champions.find((c) => c.name === 'Unknown').roles;
+for (const [team, fixture] of Object.entries(payload.fixtures)) {
+  bundle.tendencies[team] = fixture.tendencies;
+  bundle.outlook_picks[team] = fixture.picks;
+}
 global.window = {};
 global.fetch = async () => ({ok: true, json: async () => bundle});
 require('./docs/engine.js');
@@ -162,12 +232,15 @@ require('./docs/engine.js');
     for (let i = 0; i < c.games.length; i++) snap.series.games[i] = c.games[i];
     results.push((await window.FEARLESS_ENGINE.handle('/api/series/' + snap.series.id + '?game=' + c.gn)).opponent_outlook);
   }
-  console.log(JSON.stringify(results));
+  console.log(JSON.stringify({results, champions: await window.FEARLESS_ENGINE.handle('/api/champions')}));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
-    result = subprocess.run([shutil.which("node"), "-e", js], cwd=root, input=json.dumps({"cases": cases, "fixture": fixture}),
+    result = subprocess.run([shutil.which("node"), "-e", js], cwd=root,
+                            input=json.dumps({"cases": cases, "fixtures": fixtures, "champions": champions}),
                             capture_output=True, text=True, check=True)
-    browser = json.loads(result.stdout)
+    response = json.loads(result.stdout)
+    assert response["champions"] == champions
+    browser = response["results"]
     assert len(browser) == len(cases)
     for case, actual in zip(cases, browser):
         assert actual == case["expected"], case

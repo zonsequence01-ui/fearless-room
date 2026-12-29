@@ -1,6 +1,6 @@
 /* Fearless Room UI */
 const $ = (id) => document.getElementById(id);
-const state = { sid: null, snap: null, teams: [], champs: [], role: "", tab: "suggest", scoutTeam: null, notesTimer: null };
+const state = { sid: null, snap: null, teams: [], champs: [], role: "", tab: "suggest", scoutTeam: null, scoutGame: "3+", scoutRequest: 0, notesTimer: null };
 
 async function api(path, opts = {}) {
   if (window.FEARLESS_ENGINE) {
@@ -95,7 +95,7 @@ function teamName(snap, tid) { return trim(tid === snap.team_a.team_id ? snap.te
 
 function renderTurn(snap) {
   const st = snap.next_step, gn = snap.game_number;
-  if (!st) { $("turnbar").innerHTML = "<span>Game " + gn + " draft complete.</span><span class='muted'>Switch to the next game tab; Fearless locks carry over.</span>"; return; }
+  if (!st) { $("turnbar").innerHTML = "<span>Game " + gn + " draft complete.</span><span class='muted'>" + (snap.series.mode === "off" ? "Switch to the next game tab; no picks carry over as locks." : "Switch to the next game tab; Fearless locks carry over.") + "</span>"; return; }
   $("turnbar").innerHTML = "<span>Game " + gn + " · step " + st.index + " of 20</span>" +
     "<span class='side-" + st.side + "'>" + esc(teamName(snap, st.team_id)) + " (" + st.side + " side)</span>" +
     "<span class='pill " + st.kind + "'>" + st.kind + "</span>" +
@@ -124,7 +124,7 @@ function renderBoard(snap) {
 function renderVault(snap) {
   const locks = snap.fearless_locked || {};
   const keys = Object.keys(locks);
-  $("vaultCount").textContent = keys.length ? keys.length + " champions locked before Game " + snap.game_number : (snap.game_number === 1 ? "empty in Game 1" : "no picks recorded yet");
+  $("vaultCount").textContent = snap.series.mode === "off" ? "Fearless is off" : keys.length ? keys.length + " champions locked before Game " + snap.game_number : (snap.game_number === 1 ? "empty in Game 1" : "no picks recorded yet");
   $("vault").innerHTML = keys.sort().map((c) => '<span class="v">' + esc(c) + "<small>G" + locks[c].game + " · " + esc(teamName(snap, locks[c].team_id)) + "</small></span>").join("");
 }
 
@@ -133,12 +133,13 @@ function renderGrid() {
   const q = $("search").value.trim().toLowerCase();
   const showLocked = $("showLocked").checked;
   const unavail = snap.unavailable || {};
-  const locks = snap.fearless_locked || {};
-  const list = state.champs.filter((c) => (!state.role || c.role === state.role) && (!q || c.name.toLowerCase().includes(q)))
+  const team = snap.next_step && (snap.next_step.team_id === snap.team_a.team_id ? snap.team_a : snap.team_b);
+  const locks = new Set(team ? team.fearless_locked : []);
+  const list = state.champs.filter((c) => (!state.role || (c.roles || []).includes(state.role)) && (!q || c.name.toLowerCase().includes(q)))
     .filter((c) => showLocked || !unavail[c.name]);
   $("champGrid").innerHTML = list.map((c) => {
     const u = unavail[c.name];
-    return '<button class="champ' + (u ? " unavail" : "") + (locks[c.name] ? " fearless" : "") + '" data-c="' + esc(c.name) + '" title="' + esc(u || "") + '">' +
+    return '<button class="champ' + (u ? " unavail" : "") + (locks.has(c.name) ? " fearless" : "") + '" data-c="' + esc(c.name) + '" title="' + esc(u || "") + '">' +
       '<span class="n">' + esc(c.name) + '</span><span class="r">' + esc(u ? u.replace(/ \(.*/, "") : c.role || "") + "</span></button>";
   }).join("");
   $("champGrid").querySelectorAll(".champ").forEach((b) => (b.onclick = () => choose(b.dataset.c)));
@@ -213,9 +214,9 @@ function opponentOutlookHtml(snap) {
   const gameBucket = snap.game_number >= 3 ? "3+" : String(snap.game_number);
   const games = outlook.n === 1 ? "game" : "games";
   const sample = outlook.basis === "all" ? games + " in the " + source + ", because there are fewer than 5 Game " + gameBucket + " games" : "Game " + outlook.basis + " " + games + " in the " + source;
-  return heading + "<p class='small muted'>From " + esc(outlook.n) + " " + esc(sample) + "." + (outlook.rows.some((r) => r.low_sample) ? " Small sample." : "") + "</p>" +
+  return heading + "<p class='small muted'>From " + esc(outlook.n) + " " + esc(sample) + ". Ranges are 95% intervals." + (outlook.rows.some((r) => r.low_sample) ? " Small sample." : "") + "</p>" +
     (outlook.rows.length ? "<table class='t outlook'><tr><th>Champion</th><th>Role</th><th>Picked</th></tr>" + outlook.rows.map((r) =>
-      "<tr><td>" + esc(r.champion) + "</td><td>" + esc(r.role || "–") + "</td><td title='95% Wilson interval: " + pct(r.ci_low) + "–" + pct(r.ci_high) + "'>" + esc(r.count) + "/" + esc(r.n) + "</td></tr>"
+      "<tr><td>" + esc(r.champion) + "</td><td>" + esc(r.role || "–") + "</td><td>" + esc(r.count) + "/" + esc(r.n) + "<span class='small muted interval'>" + pct(r.ci_low).replace(/%$/, "") + "–" + pct(r.ci_high) + "</span></td></tr>"
     ).join("") + "</table>" : "<p class='small muted'>" + esc(outlook.reason || "No opponent picks are available in this sample.") + "</p>");
 }
 
@@ -250,40 +251,78 @@ function renderWin(snap) {
     "<h4 class='sec'>Biggest swings so far</h4>" + (contrib.length ? "<table class='t'><tr><th>Champion</th><th>Side</th><th>Weight toward blue</th></tr>" + contrib.map((c) => "<tr><td>" + esc(c.champion) + "</td><td>" + c.side + "</td><td>" + c.weight.toFixed(2) + "</td></tr>").join("") + "</table>" : "<p class='muted small'>No picks yet.</p>");
 }
 
+function shiftHtml(shift) {
+  const s = shift.sample;
+  const buttons = [["3+", "Games 3–5"], ["3", "Game 3"], ["4", "Game 4"], ["5", "Game 5"]].map(([value, label]) =>
+    '<button data-shift-game="' + value + '" class="' + (shift.game === value ? "active" : "") + '" aria-pressed="' + (shift.game === value) + '">' + label + "</button>").join("");
+  const lateLabel = shift.game === "3+" ? "G3–5" : "G" + shift.game;
+  const changes = (title, rows) => "<h4 class='sec'>" + title + "</h4>" + (rows.length ?
+    "<table class='t shift-table'><tr><th>Champion</th><th>Game 1</th><th>" + lateLabel + "</th><th>Change</th></tr>" + rows.map((r) =>
+      "<tr><td>" + esc(r.champion) + "</td><td>" + r.game1_count + "/" + s.game1_games + "</td><td>" + r.later_count + "/" + s.later_games + "</td><td>" + (r.delta_pp > 0 ? "+" : "") + Math.round(r.delta_pp) + " pts</td></tr>"
+    ).join("") + "</table>" : "<p class='small muted'>No qualifying changes.</p>");
+  let html = "<h4 class='sec'>Late-series shift</h4><div class='roles' aria-label='Late game group'>" + buttons + "</div>";
+  if (!s.series) html += "<p class='small muted'>" + esc(shift.reason || "No data for this group.") + "</p>";
+  else {
+    html += "<p class='small muted'>" + s.series + " series that reached Game " + (shift.game === "3+" ? "3" : shift.game) + ". " + esc(s.rules_summary) + (s.low_sample ? " Small sample." : "") + "</p>";
+    html += changes("Picked more often late", shift.picks_positive) + changes("Picked less often late", shift.picks_negative) + changes("Phase 1 ban rate changes", shift.bans_phase_1);
+  }
+  const p = shift.pivot_sample;
+  html += "<p class='small muted'>Observed history, not evidence of cause.</p><h4 class='sec'>Role pivots</h4><p class='small muted'>What this team played in a role after its most played champion there was picked earlier in the same series.</p>";
+  if (!p.games) return html + "<p class='small muted'>No observed role pivots.</p>";
+  html += "<p class='small muted'>" + p.games + " games across " + p.series + " series." + (p.low_sample ? " Small sample." : "") + (s.series && p.rules_summary === s.rules_summary ? "" : " " + esc(p.rules_summary)) + "</p>";
+  return html + (shift.role_pivots.length ? "<table class='t pivot-table'><tr><th>Role</th><th>Usual pick</th><th>Then played</th></tr>" + shift.role_pivots.map((r) =>
+    "<tr><td>" + esc(r.role) + "</td><td>" + esc(r.from) + "</td><td>" + r.replacements.map((c) => esc(c.champion) + " " + c.count + "/" + r.n + " (" + pct(c.rate) + ")").join("<br>") + (r.low_sample ? " <span class='small muted'>Small sample.</span>" : "") + "</td></tr>"
+  ).join("") + "</table>" : "<p class='small muted'>No roles have at least 3 observed games.</p>");
+}
+
 async function renderScout(snap) {
   const sel = state.scoutTeam || snap.team_b.team_id;
-  const [t, m] = await Promise.all([api("/api/team/" + sel + "/tendencies"), api("/api/team/" + sel + "/macro")]);
+  const request = ++state.scoutRequest;
+  const [t, m, shift] = await Promise.all([api("/api/team/" + sel + "/tendencies"), api("/api/team/" + sel + "/macro"), api("/api/team/" + sel + "/shift?game=" + encodeURIComponent(state.scoutGame))]);
+  if (request !== state.scoutRequest) return;
   const team = sel === snap.team_a.team_id ? snap.team_a : snap.team_b;
   const rows = (arr, cls) => arr.map((r) => "<tr><td>" + esc(r.champion) + "</td><td>" + r.count + "/" + r.n + "</td><td>" + pct(r.rate) + '</td><td><div class="bar ' + (cls || "") + '"><i style="width:' + (r.rate * 100).toFixed(0) + '%"></i></div></td></tr>').join("");
   $("tabScout").innerHTML = '<div class="roles"><button data-t="' + snap.team_b.team_id + '" class="' + (sel === snap.team_b.team_id ? "active" : "") + '">Opponent: ' + esc(trim(snap.team_b.name)) + '</button><button data-t="' + snap.team_a.team_id + '" class="' + (sel === snap.team_a.team_id ? "active" : "") + '">Self-scout: ' + esc(trim(snap.team_a.name)) + "</button></div>" +
     "<p class='small muted'>" + t.sample.games + " games across " + t.sample.series + " series. Record " + t.all.record.count + "–" + (t.all.record.n - t.all.record.count) + " · blue side " + pct(t.all.sides.blue.rate) + " (" + t.all.sides.blue.n + ") · red side " + pct(t.all.sides.red.rate) + " (" + t.all.sides.red.n + ")</p>" +
     "<h4 class='sec'>By game number</h4><table class='t'><tr><th>Game</th><th>Record</th><th>Most picked</th></tr>" + t.by_game_number.map((r) => "<tr><td>" + r.game_number + "</td><td>" + r.record.count + "–" + (r.record.n - r.record.count) + "</td><td>" + esc(r.top_picks.map((p) => p.champion + " (" + p.count + ")").join(", ")) + "</td></tr>").join("") + "</table>" +
+    shiftHtml(shift) +
     "<h4 class='sec'>Phase 1 bans</h4><table class='t'><tr><th>Champion</th><th>Games</th><th>Rate</th><th></th></tr>" + rows(t.all.bans_phase_1) + "</table>" +
     "<h4 class='sec'>Most picked</h4><table class='t'><tr><th>Champion</th><th>Games</th><th>Rate</th><th></th></tr>" + rows(t.all.picks.slice(0, 8), "b") + "</table>" +
     "<h4 class='sec'>Early-game macro</h4><table class='t'><tr><th>Objective</th><th>Taken</th><th>Median time</th><th>Win when taken</th></tr>" + m.objectives.map((o) => "<tr><td>" + esc(o.label) + "</td><td>" + o.count + "/" + o.n + " (" + pct(o.rate) + ")</td><td>" + (o.median_time ? Math.floor(o.median_time / 60) + ":" + String(Math.round(o.median_time % 60)).padStart(2, "0") : "–") + "</td><td>" + pct(o.win_when_taken.rate) + " (" + o.win_when_taken.n + ")</td></tr>").join("") + "</table>" +
     "<h4 class='sec'>First dragon by jungler</h4><table class='t'>" + m.first_dragon_by_jungler.map((r) => "<tr><td>" + esc(r.champion) + "</td><td>" + r.count + "/" + r.n + "</td><td>" + pct(r.rate) + "</td></tr>").join("") + "</table>" +
     "<h4 class='sec'>" + esc(trim(team.name)) + " player pools</h4>" + teamPanelHtml(team, sel === snap.team_a.team_id ? "Our team" : "Opponent");
+  $("tabScout").querySelectorAll("table.t").forEach((table) => {
+    const wrapper = document.createElement("div"); wrapper.className = "table-scroll";
+    table.before(wrapper); wrapper.appendChild(table);
+  });
   $("tabScout").querySelectorAll("button[data-t]").forEach((b) => (b.onclick = () => { state.scoutTeam = b.dataset.t; renderScout(state.snap); }));
+  $("tabScout").querySelectorAll("button[data-shift-game]").forEach((b) => (b.onclick = () => { state.scoutGame = b.dataset.shiftGame; renderScout(state.snap); }));
 }
 
 async function renderPlan(snap) {
   const gn = snap.game_number;
   const box = $("tabPlan");
-  const current = snap.series.games[gn - 1].filter((a) => a.kind === "pick").map((a) => a.champion);
-  if (!box.dataset.init) {
-    box.innerHTML = "<p class='small muted'>What if these champions get picked this game? See each player's comfort pool for the next game.</p><input id='whatifInput' type='search' placeholder='Champions, comma separated' style='width:100%'><button id='whatifBtn' class='ghost' style='margin-top:6px'>Run what-if</button><div id='whatifOut'></div>";
-    box.dataset.init = "1";
+  if (!box.dataset.init || box.dataset.sid !== snap.series.id) {
+    box.innerHTML = "<p class='small muted'>What if these champions get picked this game? Recorded picks are already included. See each player's comfort pool for the next game.</p><input id='whatifInput' type='search' aria-label='Hypothetical champions' placeholder='Champions, comma separated' style='width:100%'><label id='whatifTeamLabel' class='small muted whatif-team'>Hypothetical picks by <select id='whatifTeam'></select></label><button id='whatifBtn' class='ghost' style='margin-top:6px'>Run what-if</button><div id='whatifOut'></div>";
+    $("whatifTeam").innerHTML = [snap.team_a, snap.team_b].map((t) => '<option value="' + esc(t.team_id) + '">' + esc(trim(t.name)) + '</option>').join("");
+    box.dataset.init = "1"; box.dataset.sid = snap.series.id;
   }
+  $("whatifTeamLabel").hidden = snap.series.mode !== "soft";
   const run = async () => {
     const extra = ($("whatifInput").value || "").split(",").map((s) => s.trim()).filter(Boolean)
       .map((s) => (state.champs.find((c) => c.name.toLowerCase() === s.toLowerCase()) || {}).name).filter(Boolean);
-    const res = await post("/api/series/" + state.sid + "/whatif", { game_number: gn, champions: extra });
-    $("whatifOut").innerHTML = "<p class='small muted'>Locked after Game " + gn + ": " + res.locked_after.length + " champions</p>" + res.teams.map((t) =>
+    const request = box.dataset.request = String((+box.dataset.request || 0) + 1);
+    try {
+      const res = await post("/api/series/" + state.sid + "/whatif", { game_number: gn, champions: extra, team_id: $("whatifTeam").value });
+      if (box.dataset.request !== request) return;
+      const summary = snap.series.mode === "off" ? "Fearless is off: no picks carry over as locks." : "Locked after Game " + gn + ": " + res.locked_after.length + " champions" + (snap.series.mode === "soft" ? " across both teams; each team is locked from its own picks." : ".");
+      $("whatifOut").innerHTML = "<p class='small muted'>" + summary + "</p>" + res.teams.map((t) =>
       "<h4 class='sec'>" + esc(t.name) + "</h4><table class='t'><tr><th>Player</th><th>Role</th><th>Now</th><th>After</th></tr>" + t.after.map((d, i) =>
         "<tr><td>" + esc(trim(d.player)) + "</td><td>" + d.role + "</td><td>" + t.before[i].available_count + "</td><td><span class='depth " + d.level + "'>" + d.available_count + "</span></td></tr>").join("") + "</table>").join("");
+    } catch (e) { if (box.dataset.request === request) toast(e.message); }
   };
   $("whatifBtn").onclick = run;
-  if (!$("whatifInput").value && current.length) $("whatifInput").value = current.join(", ");
+  $("whatifTeam").onchange = run;
   void run();
 }
 
@@ -292,24 +331,30 @@ function renderNotes(snap) {
   if (!box.dataset.init || box.dataset.sid !== snap.series.id) {
     box.innerHTML = "<p class='small muted'>Prep notes for this series. Saved with the session and included in the prep sheet.</p><textarea id='notesText' placeholder='Game 1 priorities, pocket picks, ban plan for Game 3…'></textarea>";
     $("notesText").value = snap.series.notes.general || "";
-    $("notesText").oninput = () => { clearTimeout(state.notesTimer); state.notesTimer = setTimeout(() => post("/api/series/" + state.sid + "/notes", { key: "general", text: $("notesText").value }), 400); };
+    $("notesText").oninput = () => { const sid = state.sid, text = $("notesText").value; clearTimeout(state.notesTimer); state.notesTimer = setTimeout(() => post("/api/series/" + sid + "/notes", { key: "general", text }), 400); };
     box.dataset.init = "1"; box.dataset.sid = snap.series.id;
   }
 }
 
 /* ---------- replay ---------- */
 $("replayBtn").onclick = async () => {
-  const snap = state.snap;
-  const list = await api("/api/team/" + snap.series.team_a + "/series");
-  const oppName = trim(snap.team_b.name);
-  const rel = list.filter((s) => s.opponent === oppName).concat(list.filter((s) => s.opponent !== oppName));
-  $("replayList").innerHTML = rel.slice(0, 40).map((s) => '<div class="replay-item"><span>' + esc(s.date) + " · vs " + esc(s.opponent) + ' <span class="muted small">' + esc(s.event || "") + " · " + s.games.length + " games</span></span><span>" +
-    s.games.map((g) => '<button class="ghost small" data-s="' + esc(s.series_id) + '" data-g="' + g.game_number + '">Start of G' + g.game_number + "</button>").join(" ") + "</span></div>").join("");
-  $("replayList").querySelectorAll("button[data-s]").forEach((b) => (b.onclick = async () => {
-    render(await post("/api/series/" + state.sid + "/replay", { series_id: b.dataset.s, through_game: +b.dataset.g }));
-    $("replayDlg").close();
-  }));
-  $("replayDlg").showModal();
+  try {
+    const snap = state.snap, a = snap.series.team_a, b = snap.series.team_b;
+    const list = await api("/api/team/" + a + "/series");
+    const valid = list.filter((s) => s.games.length && s.games.every((g) => g.teams.some((t) => t.team_id === a)));
+    const isMatch = (s) => s.games[0].teams.some((t) => t.team_id === b);
+    const rel = valid.filter(isMatch).concat(valid.filter((s) => !isMatch(s)));
+    $("replayList").innerHTML = rel.slice(0, 40).map((s) => '<div class="replay-item"><span>' + esc(s.date) + " · vs " + esc(s.opponent) + ' <span class="muted small">' + esc(s.event || "") + " · " + s.games.length + " games</span></span><span>" +
+      s.games.filter((g) => g.game_number >= 1 && g.game_number <= snap.series.best_of).map((g) => '<button class="ghost small" data-s="' + esc(s.series_id) + '" data-g="' + g.game_number + '">Start of G' + g.game_number + "</button>").join(" ") + "</span></div>").join("") || "<p class='small muted'>No past series for this team.</p>";
+    $("replayList").querySelectorAll("button[data-s]").forEach((b) => (b.onclick = async () => {
+      try {
+        const loaded = await post("/api/series/" + state.sid + "/replay", { series_id: b.dataset.s, through_game: +b.dataset.g });
+        render(loaded);
+        $("replayDlg").close();
+      } catch (e) { toast(e.message); }
+    }));
+    $("replayDlg").showModal();
+  } catch (e) { toast(e.message); }
 };
 
 /* ---------- model ---------- */
@@ -374,7 +419,7 @@ function renderHeatmap(s) {
     "<tr><td><b>" + esc(r.role.toUpperCase()) + "</b></td><td>" + cell(r.team_a) + "</td><td>" + cell(r.team_b) + "</td></tr>"
   ).join("");
   el.innerHTML = "<p class='small muted'>Remaining comfort pool by role under active Fearless locks and current bans. Target THIN / CRITICAL roles to choke opponent options.</p>" +
-    "<table class='hm-table'><thead><tr><th>Role</th><th>" + esc(s.heatmap.team_a_name) + "</th><th>" + esc(s.heatmap.team_b_name) + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
+    "<div class='table-scroll'><table class='hm-table'><thead><tr><th>Role</th><th>" + esc(s.heatmap.team_a_name) + "</th><th>" + esc(s.heatmap.team_b_name) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
 }
 
 /* ---------- export & quickstarts (v2) ---------- */
@@ -415,7 +460,8 @@ if ($("qsPinchBtn")) {
       $("welcome").hidden = true; $("seriesbar").hidden = false; $("layout").hidden = false;
       render(s);
       const past = await api("/api/team/" + s.team_a.team_id + "/series");
-      const bo5 = past.find((p) => p.games && p.games.length >= 3) || past[0];
+      const valid = past.filter((p) => p.games.length && p.games.every((g) => g.teams.some((t) => t.team_id === s.series.team_a)));
+      const bo5 = valid.find((p) => p.games.length >= 3) || valid[0];
       if (bo5) {
         const gTarget = Math.min(3, bo5.games.length);
         render(await post("/api/series/" + s.series.id + "/replay", { series_id: bo5.series_id, through_game: gTarget }));

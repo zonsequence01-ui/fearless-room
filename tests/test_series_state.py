@@ -19,6 +19,15 @@ def test_sides_alternate_between_games():
     assert ss.side_of("B", 2) == "blue"
 
 
+@pytest.mark.parametrize("a_side,b_side", [("blue", "red"), ("red", "blue")])
+def test_side_override_keeps_teams_on_opposite_sides(a_side, b_side):
+    ss = SeriesState("A", "B", side_overrides={2: a_side})
+    assert ss.side_of("A", 2) == a_side
+    assert ss.side_of("B", 2) == b_side
+    assert ss.team_on_side(a_side, 2) == "A"
+    assert ss.team_on_side(b_side, 2) == "B"
+
+
 def test_actions_follow_standard_order_and_teams():
     ss = SeriesState("A", "B")
     a = ss.apply("Ahri")
@@ -61,6 +70,18 @@ def test_soft_fearless_only_locks_own_picks():
         ss.apply(c)
     a_picks = {x["champion"] for x in ss.games[0] if x["kind"] == "pick" and x["team_id"] == "A"}
     assert set(ss.fearless_locked(2, "A")) == a_picks
+
+
+@pytest.mark.parametrize("a_side", ["blue", "red"])
+def test_soft_bans_use_acting_teams_locks(a_side):
+    ss = SeriesState("A", "B", mode="soft", side_overrides={2: a_side})
+    acting = ss.team_on_side("blue", 2)
+    opponent = "B" if acting == "A" else "A"
+    ss.games[0] = [{"team_id": acting, "kind": "pick", "champion": "Ahri"},
+                   {"team_id": opponent, "kind": "pick", "champion": "Vi"}]
+    with pytest.raises(ValueError):
+        ss.apply("Ahri", 2)
+    assert ss.apply("Vi", 2)["kind"] == "ban"
 
 
 def test_undo_restores_availability():
