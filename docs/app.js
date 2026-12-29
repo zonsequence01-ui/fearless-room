@@ -203,11 +203,28 @@ function renderRight(snap) {
   renderSuggest(snap); renderCards(snap); renderWin(snap); void renderScout(snap); void renderPlan(snap); renderNotes(snap);
 }
 
+function opponentOutlookHtml(snap) {
+  const outlook = snap.opponent_outlook;
+  if (!outlook) return "";
+  const heading = "<h4 class='sec'>Opponent picks still open</h4>";
+  if (!outlook.n) return heading + "<p class='small muted'>" + esc(outlook.reason || "No historical picks are available for this opponent.") + "</p>";
+  const sourceName = String(snap.source || "").toLowerCase();
+  const source = sourceName.includes("demo") ? "demo data" : sourceName.includes("grid") ? "GRID data" : "historical data";
+  const gameBucket = snap.game_number >= 3 ? "3+" : String(snap.game_number);
+  const games = outlook.n === 1 ? "game" : "games";
+  const sample = outlook.basis === "all" ? games + " in the " + source + ", because there are fewer than 5 Game " + gameBucket + " games" : "Game " + outlook.basis + " " + games + " in the " + source;
+  return heading + "<p class='small muted'>From " + esc(outlook.n) + " " + esc(sample) + "." + (outlook.rows.some((r) => r.low_sample) ? " Small sample." : "") + "</p>" +
+    (outlook.rows.length ? "<table class='t outlook'><tr><th>Champion</th><th>Role</th><th>Picked</th></tr>" + outlook.rows.map((r) =>
+      "<tr><td>" + esc(r.champion) + "</td><td>" + esc(r.role || "–") + "</td><td title='95% Wilson interval: " + pct(r.ci_low) + "–" + pct(r.ci_high) + "'>" + esc(r.count) + "/" + esc(r.n) + "</td></tr>"
+    ).join("") + "</table>" : "<p class='small muted'>" + esc(outlook.reason || "No opponent picks are available in this sample.") + "</p>");
+}
+
 function renderSuggest(snap) {
   const sug = snap.suggestions;
   if (!sug.step) { $("tabSuggest").innerHTML = "<p class='muted'>Draft complete for this game.</p>"; return; }
+  const outlook = opponentOutlookHtml(snap);
   const who = teamName(snap, sug.step.team_id);
-  $("tabSuggest").innerHTML = "<p class='small muted'>Options for " + esc(who) + " to " + sug.step.kind + ". Each card lists its reasons; none is marked as the answer.</p>" +
+  $("tabSuggest").innerHTML = outlook + "<p class='small muted suggest-options'>Options for " + esc(who) + " to " + sug.step.kind + ". Each card lists its reasons; none is marked as the answer.</p>" +
     sug.cards.map((c) => '<div class="card"><h4><span>' + esc(c.champion) + ' <span class="muted small">' + esc(c.role || "") + '</span></span><span class="tag">' + esc(c.tag) + "</span></h4><ul>" +
       c.reasons.map((r) => "<li>" + esc(r) + "</li>").join("") + '</ul><button class="ghost small" data-c="' + esc(c.champion) + '">Use this ' + sug.step.kind + "</button></div>").join("");
   $("tabSuggest").querySelectorAll("button[data-c]").forEach((b) => (b.onclick = () => choose(b.dataset.c)));

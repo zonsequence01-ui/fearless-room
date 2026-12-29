@@ -22,7 +22,8 @@ def _team_games(store: Store, team_id: str, patches: set[str] | None = None, opp
     return out
 
 
-def tendencies(store: Store, team_id: str, patches: set[str] | None = None, opponent_id: str | None = None) -> dict:
+def tendencies(store: Store, team_id: str, patches: set[str] | None = None, opponent_id: str | None = None,
+               pick_limit: int | None = 12) -> dict:
     games = _team_games(store, team_id, patches, opponent_id)
     buckets = {"all": games, "1": [], "2": [], "3+": []}
     for g in games:
@@ -31,13 +32,13 @@ def tendencies(store: Store, team_id: str, patches: set[str] | None = None, oppo
 
     result = {}
     for key, gs in buckets.items():
-        result[key] = _bucket(store, team_id, gs)
+        result[key] = _bucket(store, team_id, gs, pick_limit)
     result["by_game_number"] = _by_game_number(team_id, games)
     result["sample"] = {"games": len(games), "series": len({g["series_id"] for g in games})}
     return result
 
 
-def _bucket(store: Store, team_id: str, gs: list[dict]) -> dict:
+def _bucket(store: Store, team_id: str, gs: list[dict], pick_limit: int | None = 12) -> dict:
     n = len(gs)
     wins = sum(1 for g in gs if g["by_id"][team_id].get("won"))
     bans1, bans2, picks, first_picks = Counter(), Counter(), Counter(), Counter()
@@ -83,7 +84,7 @@ def _bucket(store: Store, team_id: str, gs: list[dict]) -> dict:
         "sides": side_split,
         "bans_phase_1": top(bans1),
         "bans_phase_2": top(bans2),
-        "picks": top(picks, 12, pick_wins),
+        "picks": top(picks, pick_limit, pick_wins),
         "first_picks": top(first_picks, 6),
         "opponent_picks_against": top(opp_picks, 8),
     }

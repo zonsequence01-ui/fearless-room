@@ -42,6 +42,10 @@ Fearless Room is designed with strict separation between the coaching engine and
 - Rule-generated coaching cards cite exact counts and intervals instead of hallucinated free-form text.
 - Coaches export the complete pre-match brief in one click as **Markdown (`.md`)**, **JSON (`.json`)**, or a **Printable HTML Prep Sheet**.
 
+### 3.6 Opponent Picks Still Open (`fearless/analysis/outlook.py`)
+- Lists up to five champions the opponent picked most often at the same stage of past series (Game 1, Game 2, or Game 3+), falling back to all of their games when that stage has fewer than 5.
+- Removes champions the opponent cannot pick now and roles they have already filled, and shows each row as a count out of the sample.
+
 ## 4. Verification & Riot / GRID Compliance
-- **Automated Test Suite:** 33 unit and API integration tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
+- **Automated Test Suite:** 44 unit and API integration tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
 - **Data Governance:** 100% synthetic data in the public repo and live web demo; no GRID data, no Riot private APIs, no personal data.

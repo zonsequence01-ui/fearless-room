@@ -38,6 +38,8 @@ def test_unknown_team_rejected():
 
 def test_full_game_then_fearless_game_two():
     d = new_series()
+    assert d["opponent_outlook"]["n"] >= 0
+    assert isinstance(d["opponent_outlook"]["rows"], list)
     sid = d["series"]["id"]
     champs = [c["name"] for c in client.get("/api/champions").json()]
     for i in range(20):

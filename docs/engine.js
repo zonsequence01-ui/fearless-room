@@ -276,6 +276,40 @@
     return cards.slice(0, 5);
   }
 
+  function outlookRate(count, n) {
+    let ci_low = 0, ci_high = 1;
+    if (n > 0) {
+      const z = 1.96, p = count / n;
+      const denom = 1 + z * z / n;
+      const centre = (p + z * z / (2 * n)) / denom;
+      const half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom;
+      ci_low = Math.max(0, centre - half);
+      ci_high = Math.min(1, centre + half);
+    }
+    return { count, n, rate: n ? count / n : null, ci_low, ci_high, low_sample: n < 5 };
+  }
+
+  function opponentOutlook(ss, gn) {
+    const tendencies = BUNDLE.tendencies[ss.team_b] || {};
+    const bucket = gn === 1 ? "1" : gn === 2 ? "2" : "3+";
+    const basis = (tendencies[bucket]?.games || 0) >= 5 ? bucket : "all";
+    const historical = tendencies[basis] || {};
+    const n = historical.games || 0;
+    const locked = new Set(fearlessLocked(ss, gn, ss.mode === "soft" ? ss.team_b : null));
+    for (const action of ss.games[gn - 1]) locked.add(action.champion);
+    const rolesByChampion = new Map(BUNDLE.champions.map((c) => [c.name, c.role]));
+    const filled = new Set(picksInGame(ss, gn, ss.team_b).map((c) => rolesByChampion.get(c)));
+    const picks = BUNDLE.outlook_picks?.[ss.team_b]?.[basis] || historical.picks || [];
+    const rows = picks
+      .filter((r) => ROLES.includes(rolesByChampion.get(r.champion)) && !filled.has(rolesByChampion.get(r.champion)) && !locked.has(r.champion))
+      .slice(0, 5)
+      .map(({ champion, count }) => ({ champion, role: rolesByChampion.get(champion), ...outlookRate(count, n) }));
+    const reason = rows.length ? null : n === 0
+      ? "No historical picks are available for this opponent."
+      : "None of their past picks are still open for an unfilled role.";
+    return { basis, n, rows, reason };
+  }
+
   function snapshot(sid, gn) {
     const ss = SERIES[sid];
     if (!ss) throw new Error("Series not found");
@@ -321,6 +355,7 @@
       unavailable: unavailable(ss, gn),
       suggestions: suggest(ss, gn),
       cards: howToWinCards(ss, gn, heatmap),
+      opponent_outlook: opponentOutlook(ss, gn),
       win: { ...win, blue_team: blueTeam, red_team: redTeam, team_a_win: aIsBlue ? win.blue_win : 1 - win.blue_win, team_a_is_blue: aIsBlue },
       win_curve: curve,
       games_summary: ss.games.map((g, i) => ({

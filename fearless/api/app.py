@@ -13,6 +13,7 @@ from fearless.analysis.brief import build_brief_data, render_brief_markdown
 from fearless.analysis.comp import comp_matchup, fearless_pool_heatmap
 from fearless.analysis.insights import how_to_win_cards, planner
 from fearless.analysis.macro import macro_profile
+from fearless.analysis.outlook import opponent_outlook
 from fearless.analysis.pools import pool_depth
 from fearless.analysis.recommend import get_analyzer
 from fearless.analysis.tendencies import tendencies
@@ -119,6 +120,7 @@ def snapshot(sid: str, gn: int | None = None) -> dict:
         "draft_order": [{"index": i + 1, "side": s.value, "kind": k} for i, (s, k) in enumerate(DRAFT_ORDER)],
         "fearless_locked": ss.fearless_locked(gn),
         "unavailable": ss.unavailable(gn),
+        "opponent_outlook": opponent_outlook(store, ss, gn),
         "suggestions": an.suggest(ss, gn),
         "cards": how_to_win_cards(store, an, ss, gn),
         "win": {**win, "blue_team": blue_team, "red_team": red_team,

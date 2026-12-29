@@ -18,6 +18,7 @@ Click **"Jump to Game 3 Fearless Pinch (20 locks)"** on the landing screen to im
 - Fearless vault showing which game and team locked each champion
 - Pool depth per player for both teams, with thin and critical warnings
 - Ban and pick suggestions with reasons, not ranked as a single answer
+- Opponent picks still open: the opponent's most frequent past picks at this stage of a series that they can still take
 - How-to-win cards generated from the data, with counts, ranges and small-sample flags
 - Scouting and self-scouting: tendencies by game number, phase 1 bans, side records, early objectives
 - Draft win estimate with bootstrap range and a held-out model check with calibration plot
@@ -81,6 +82,7 @@ fearless/
 scripts/                run, data fetch, UI smoke test
 tests/
 .idea/                  PyCharm run configurations and inspection profile
+.junie/                 Junie project guidelines
 ```
 
 ## Data and trademarks
@@ -94,4 +96,4 @@ MIT. See [LICENSE](LICENSE).
 ## Documentation & Hackathon Write-Ups
 
 - [METHODOLOGY.md](./METHODOLOGY.md) — Analytical methodology, Fearless rules engine, Wilson intervals, Platt-calibrated held-out win model, and GRID data governance.
-- [AI_SHOWCASE.md](./AI_SHOWCASE.md) — JetBrains PyCharm 2025.3 tooling (`bin/inspect.sh`, `.idea/` run configurations) and AI-assisted workflow case study for the Bonus Prize.
+- [AI_SHOWCASE.md](./AI_SHOWCASE.md) — How JetBrains Junie CLI built the Opponent picks still open feature, for the Bonus Prize.

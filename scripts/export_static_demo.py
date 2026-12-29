@@ -36,7 +36,14 @@ def main() -> None:
 
     team_ids = [t["team_id"] for t in store.team_list()]
     pools_by_team = {tid: an.pools(tid) for tid in team_ids}
-    tend_by_team = {tid: tendencies(store, tid) for tid in team_ids}
+    tend_by_team = {tid: tendencies(store, tid, pick_limit=None) for tid in team_ids}
+    outlook_picks_by_team = {}
+    for tid, team_tendencies in tend_by_team.items():
+        outlook_picks_by_team[tid] = {}
+        for key in ("all", "1", "2", "3+"):
+            picks = team_tendencies[key]["picks"]
+            outlook_picks_by_team[tid][key] = [{"champion": p["champion"], "count": p["count"]} for p in picks]
+            team_tendencies[key]["picks"] = picks[:12]
     macro_by_team = {tid: macro_profile(store, tid) for tid in team_ids}
 
     team_series = {}
@@ -71,6 +78,7 @@ def main() -> None:
         "priority": priority_table(store),
         "pools": pools_by_team,
         "tendencies": tend_by_team,
+        "outlook_picks": outlook_picks_by_team,
         "macro": macro_by_team,
         "team_series": team_series,
         "series_by_id": series_by_id,

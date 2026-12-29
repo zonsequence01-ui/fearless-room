@@ -109,6 +109,7 @@ class Analyzer:
 
         comfort_by_champ = _comfort_index(my_pools)
         opp_comfort = _comfort_index(opp_pools)
+        games_label = "pro games" if self.store.source == "grid" else "demo games"
 
         cards = []
         for champ in self.store.champions:
@@ -130,7 +131,7 @@ class Analyzer:
                 edges = self.counter_edge(champ, opp_revealed)
                 for e in edges:
                     score += 1.5 * (e["shrunk"] - 0.5)
-                    reasons.append(f"vs {e['enemy']} ({role}): {e['wins']}–{e['games'] - e['wins']} in {e['games']} pro games")
+                    reasons.append(f"vs {e['enemy']} ({role}): {e['wins']}–{e['games'] - e['wins']} in {e['games']} {games_label}")
                 if opp_need.get(champ, 0) > 0.15:
                     score += 0.8 * opp_need[champ]
                     reasons.append("Denies a comfort pick the opponent still has for later games")
@@ -138,7 +139,7 @@ class Analyzer:
                     score -= 0.6 * my_need[champ]
                     reasons.append("One of our comfort picks for later games in this series")
                 if presence >= 0.35:
-                    reasons.append(f"Contested in {pr.get('presence', 0)} of {pr.get('games', 0)} pro games")
+                    reasons.append(f"Contested in {pr.get('presence', 0)} of {pr.get('games', 0)} {games_label}")
                 tag = "comfort" if mine and max(x["share"] for x in mine) >= 0.15 else "meta" if presence >= 0.3 else "flex"
             else:
                 score = 1.0 * presence
@@ -154,7 +155,7 @@ class Analyzer:
                     score -= 0.5 * my_need[champ]
                     reasons.append("Also a comfort pick for us")
                 if presence >= 0.35:
-                    reasons.append(f"Contested in {pr.get('presence', 0)} of {pr.get('games', 0)} pro games")
+                    reasons.append(f"Contested in {pr.get('presence', 0)} of {pr.get('games', 0)} {games_label}")
                 tag = "deny comfort" if theirs else "meta"
             if not reasons:
                 reasons.append("Available and not yet contested much in this series")
