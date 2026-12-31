@@ -39,7 +39,9 @@ async function boot() {
   state.teams = teams; state.champs = champs;
   const badge = $("dataBadge");
   if (status.mode === "grid") { badge.textContent = "GRID pro data · " + status.series + " series · " + status.games + " games"; badge.classList.add("grid"); }
-  else { badge.textContent = "Demo mode · synthetic league"; badge.classList.add("demo"); }
+  else { badge.textContent = "Synthetic demo"; badge.classList.add("demo"); }
+  badge.title = badge.textContent;
+  $("welcomeMeta").textContent = "Loaded: " + (status.mode === "grid" ? "GRID pro data" : "synthetic demo league") + " · " + status.series + " series · " + status.games + " games · " + status.teams + " teams";
   const opts = teams.map((t) => '<option value="' + esc(t.team_id) + '">' + esc(trim(t.name)) + " (" + t.games + " games)</option>").join("");
   $("teamA").innerHTML = opts; $("teamB").innerHTML = opts;
   const c9 = teams.find((t) => /Cloud9/.test(t.name));
@@ -176,17 +178,18 @@ function depthChip(d) { return '<span class="depth ' + d.level + '">' + d.availa
 
 function renderTeamPanel(el, snap) {
   const t = snap.team_a;
-  el.innerHTML = teamPanelHtml(t, "Our team") + '<div class="divider"></div>' + teamPanelHtml(snap.team_b, "Opponent");
+  const picked = new Set([...snap.team_a.picks, ...snap.team_b.picks]);
+  el.innerHTML = teamPanelHtml(t, "Our team", picked) + '<div class="divider"></div>' + teamPanelHtml(snap.team_b, "Opponent", picked);
 }
 
-function teamPanelHtml(t, label) {
+function teamPanelHtml(t, label, picked) {
   const depth = Object.fromEntries(t.depth.map((d) => [d.player_id, d]));
-  return '<h3 class="' + (label === "Our team" ? "team-a" : "team-b") + '">' + esc(trim(t.name)) + '</h3><div class="meta">' + label + " · " + t.side + " side this game · pool depth after Fearless and bans</div>" +
+  return '<h3 class="' + (label === "Our team" ? "team-a" : "team-b") + '">' + esc(trim(t.name)) + '</h3><div class="meta">' + label + " · " + t.side + " side this game · pool depth after Fearless, bans and picks</div>" +
     t.pools.map((p) => {
       const d = depth[p.player_id] || { available: [], level: "ok", comfort_total: 0, available_count: 0, lost_to_fearless: [], banned_now: [] };
       const chips = p.champions.slice(0, 9).map((c) => {
         const locked = d.lost_to_fearless.includes(c.champion), banned = d.banned_now.includes(c.champion);
-        return '<span class="chip' + (locked ? " locked" : banned ? " banned" : "") + '" title="' + c.wins + " wins in " + c.games + ' games">' + esc(c.champion) + "<small>" + c.games + "</small></span>";
+        return '<span class="chip' + (locked || picked.has(c.champion) ? " locked" : banned ? " banned" : "") + '" title="' + (picked.has(c.champion) ? "Picked this game · " : "") + c.wins + " wins in " + c.games + ' games">' + esc(c.champion) + "<small>" + c.games + "</small></span>";
       }).join("");
       return '<div class="player"><div class="row"><span><b>' + esc(trim(p.player)) + '</b> <span class="role">' + esc(p.role) + "</span></span>" + depthChip(d) + '</div><div class="chips">' + chips + "</div></div>";
     }).join("");
@@ -197,11 +200,12 @@ $("rightTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => {
   state.tab = b.dataset.tab;
   $("rightTabs").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
   ["suggest", "cards", "win", "heatmap", "scout", "plan", "notes"].forEach((k) => ($("tab" + k[0].toUpperCase() + k.slice(1)).hidden = k !== state.tab));
-  if (state.snap) renderRight(state.snap);
+  if (state.snap) return renderRight(state.snap);
 }));
 
 function renderRight(snap) {
-  renderSuggest(snap); renderCards(snap); renderWin(snap); void renderScout(snap); void renderPlan(snap); renderNotes(snap);
+  renderSuggest(snap); renderCards(snap); renderWin(snap); const scout = renderScout(snap); void renderPlan(snap); renderNotes(snap);
+  return scout;
 }
 
 function opponentOutlookHtml(snap) {
@@ -260,7 +264,7 @@ function shiftHtml(shift) {
     "<table class='t shift-table'><tr><th>Champion</th><th>Game 1</th><th>" + lateLabel + "</th><th>Change</th></tr>" + rows.map((r) =>
       "<tr><td>" + esc(r.champion) + "</td><td>" + r.game1_count + "/" + s.game1_games + "</td><td>" + r.later_count + "/" + s.later_games + "</td><td>" + (r.delta_pp > 0 ? "+" : "") + Math.round(r.delta_pp) + " pts</td></tr>"
     ).join("") + "</table>" : "<p class='small muted'>No qualifying changes.</p>");
-  let html = "<h4 class='sec'>Late-series shift</h4><div class='roles' aria-label='Late game group'>" + buttons + "</div>";
+  let html = "<h4 class='sec' id='lateSeriesShift'>Late-series shift</h4><div class='roles' aria-label='Late game group'>" + buttons + "</div>";
   if (!s.series) html += "<p class='small muted'>" + esc(shift.reason || "No data for this group.") + "</p>";
   else {
     html += "<p class='small muted'>" + s.series + " series that reached Game " + (shift.game === "3+" ? "3" : shift.game) + ". " + esc(s.rules_summary) + (s.low_sample ? " Small sample." : "") + "</p>";
@@ -290,7 +294,7 @@ async function renderScout(snap) {
     "<h4 class='sec'>Most picked</h4><table class='t'><tr><th>Champion</th><th>Games</th><th>Rate</th><th></th></tr>" + rows(t.all.picks.slice(0, 8), "b") + "</table>" +
     "<h4 class='sec'>Early-game macro</h4><table class='t'><tr><th>Objective</th><th>Taken</th><th>Median time</th><th>Win when taken</th></tr>" + m.objectives.map((o) => "<tr><td>" + esc(o.label) + "</td><td>" + o.count + "/" + o.n + " (" + pct(o.rate) + ")</td><td>" + (o.median_time ? Math.floor(o.median_time / 60) + ":" + String(Math.round(o.median_time % 60)).padStart(2, "0") : "–") + "</td><td>" + pct(o.win_when_taken.rate) + " (" + o.win_when_taken.n + ")</td></tr>").join("") + "</table>" +
     "<h4 class='sec'>First dragon by jungler</h4><table class='t'>" + m.first_dragon_by_jungler.map((r) => "<tr><td>" + esc(r.champion) + "</td><td>" + r.count + "/" + r.n + "</td><td>" + pct(r.rate) + "</td></tr>").join("") + "</table>" +
-    "<h4 class='sec'>" + esc(trim(team.name)) + " player pools</h4>" + teamPanelHtml(team, sel === snap.team_a.team_id ? "Our team" : "Opponent");
+    "<h4 class='sec'>" + esc(trim(team.name)) + " player pools</h4>" + teamPanelHtml(team, sel === snap.team_a.team_id ? "Our team" : "Opponent", new Set([...snap.team_a.picks, ...snap.team_b.picks]));
   $("tabScout").querySelectorAll("table.t").forEach((table) => {
     const wrapper = document.createElement("div"); wrapper.className = "table-scroll";
     table.before(wrapper); wrapper.appendChild(table);
@@ -412,13 +416,13 @@ function renderHeatmap(s) {
     return "<div class='hm-cell " + esc(c.pinch_risk) + "'>" +
       "<div class='hm-top'><span>" + esc(c.player) + " (" + c.remaining_comfort + "/" + c.total_comfort + ")</span>" +
       "<span class='hm-risk'>" + esc(c.pinch_risk) + "</span></div>" +
-      "<div class='hm-meta'>" + c.locked_count + " locked · " + c.banned_count + " banned</div>" +
+      "<div class='hm-meta'>" + c.locked_count + " locked · " + c.banned_count + " banned · " + (c.total_comfort - c.remaining_comfort - c.locked_count - c.banned_count) + " picked</div>" +
       "<div class='hm-champs'>" + open + "</div></div>";
   };
   const rows = (s.heatmap.rows || []).map((r) =>
     "<tr><td><b>" + esc(r.role.toUpperCase()) + "</b></td><td>" + cell(r.team_a) + "</td><td>" + cell(r.team_b) + "</td></tr>"
   ).join("");
-  el.innerHTML = "<p class='small muted'>Remaining comfort pool by role under active Fearless locks and current bans. Target THIN / CRITICAL roles to choke opponent options.</p>" +
+  el.innerHTML = "<p class='small muted'>Remaining comfort pool by role after Fearless locks, current bans and picks. Target THIN / CRITICAL roles to choke opponent options.</p>" +
     "<div class='table-scroll'><table class='hm-table'><thead><tr><th>Role</th><th>" + esc(s.heatmap.team_a_name) + "</th><th>" + esc(s.heatmap.team_b_name) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
 }
 
@@ -447,30 +451,34 @@ $("exportJsonBtn").onclick = async () => {
 };
 
 if ($("qsBo5Btn")) {
-  $("qsBo5Btn").onclick = () => $("startBtn").click();
+  $("qsBo5Btn").onclick = () => { $("bestOf").value = "5"; $("startBtn").click(); };
 }
-if ($("qsPinchBtn")) {
-  $("qsPinchBtn").onclick = async () => {
-    try {
-      const s = await post("/api/series", {
-        team_a: $("teamA").value, team_b: $("teamB").value,
-        best_of: 5, mode: "hard", a_side_game1: "blue"
-      });
-      state.sid = s.series.id; state.scoutTeam = null;
-      $("welcome").hidden = true; $("seriesbar").hidden = false; $("layout").hidden = false;
-      render(s);
-      const past = await api("/api/team/" + s.team_a.team_id + "/series");
-      const valid = past.filter((p) => p.games.length && p.games.every((g) => g.teams.some((t) => t.team_id === s.series.team_a)));
-      const bo5 = valid.find((p) => p.games.length >= 3) || valid[0];
-      if (bo5) {
-        const gTarget = Math.min(3, bo5.games.length);
-        render(await post("/api/series/" + s.series.id + "/replay", { series_id: bo5.series_id, through_game: gTarget }));
-      }
-      // Switch right tab to Pool Heatmap so judge sees Fearless pinch immediately
-      const hmBtn = document.querySelector("#rightTabs button[data-tab='heatmap']");
-      if (hmBtn) hmBtn.click();
-    } catch (e) { toast(e.message); }
-  };
+async function openQuickstart(tab) {
+  try {
+    const s = await post("/api/series", {
+      team_a: $("teamA").value, team_b: $("teamB").value,
+      best_of: 5, mode: "hard", a_side_game1: "blue"
+    });
+    state.sid = s.series.id; state.scoutTeam = null;
+    $("welcome").hidden = true; $("seriesbar").hidden = false; $("layout").hidden = false;
+    render(s);
+    const past = await api("/api/team/" + s.team_a.team_id + "/series");
+    const valid = past.filter((p) => p.games.length && p.games.every((g) => g.teams.some((t) => t.team_id === s.series.team_a)));
+    const bo5 = valid.find((p) => p.games.length >= 3) || valid[0];
+    if (bo5) {
+      const gTarget = Math.min(3, bo5.games.length);
+      render(await post("/api/series/" + s.series.id + "/replay", { series_id: bo5.series_id, through_game: gTarget }));
+    }
+    if (tab === "scout") state.scoutGame = "3+";
+    const tabBtn = document.querySelector("#rightTabs button[data-tab='" + tab + "']");
+    if (tabBtn) await tabBtn.onclick();
+    if (tab === "scout") {
+      const heading = $("lateSeriesShift");
+      if (state.tab === "scout" && heading) heading.scrollIntoView({block: "start"});
+    }
+  } catch (e) { toast(e.message); }
 }
+if ($("qsPinchBtn")) $("qsPinchBtn").onclick = () => openQuickstart("heatmap");
+if ($("qsShiftBtn")) $("qsShiftBtn").onclick = () => openQuickstart("scout");
 
 (window.FEARLESS_READY || Promise.resolve()).then(() => boot()).catch((e) => toast("Could not load: " + e.message));

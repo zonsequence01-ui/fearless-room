@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import html
 import pathlib
+import re
+import uuid
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
@@ -71,13 +73,14 @@ def _series(sid: str) -> SeriesState:
 def _team_block(store, an, ss: SeriesState, tid: str, gn: int) -> dict:
     locked = set(ss.fearless_locked(gn, tid if ss.mode == "soft" else None))
     banned = set(ss.bans(gn))
+    picked = set(ss.picks(gn, ss.team_a) + ss.picks(gn, ss.team_b))
     pools = an.pools(tid)
     return {
         "team_id": tid,
         "name": store.team_name(tid).strip(),
         "side": ss.side_of(tid, gn),
         "pools": pools,
-        "depth": pool_depth(pools, locked, banned),
+        "depth": pool_depth(pools, locked, banned, picked),
         "fearless_locked": sorted(locked),
         "picks": ss.picks(gn, tid),
     }
@@ -108,7 +111,7 @@ def snapshot(sid: str, gn: int | None = None) -> dict:
         store, ss.team_a, ss.team_b,
         block_a["pools"], block_b["pools"],
         set(block_a["fearless_locked"]), set(block_b["fearless_locked"]),
-        set(ss.bans(gn)),
+        set(ss.bans(gn)), set(block_a["picks"] + block_b["picks"]),
     )
     step = ss.next_step(gn)
     return {
@@ -344,6 +347,53 @@ def export_brief(sid: str, format: str = "markdown"):
     )
 
 
+def _brief_html(brief: dict) -> str:
+    notes = brief.get("notes")
+    replacements = {}
+    if isinstance(notes, dict):
+        protected_notes = {}
+        prefix = uuid.uuid4().hex
+        for key, value in notes.items():
+            key_token = f"NOTE{prefix}KEY{len(replacements)}END"
+            replacements[key_token] = html.escape(str(key))
+            if str(value).strip():
+                value_token = f"NOTE{prefix}VALUE{len(replacements)}END"
+                replacements[value_token] = html.escape(str(value).strip())
+                protected_notes[key_token] = value_token
+            else:
+                protected_notes[key_token] = value
+        brief = {**brief, "notes": protected_notes}
+
+    def escaped(text: str) -> str:
+        result = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(text))
+        for token, value in replacements.items():
+            result = result.replace(token, value)
+        return result
+
+    parts = []
+    in_list = False
+    for line in render_brief_markdown(brief).splitlines():
+        line = line.strip()
+        heading = re.match(r"^(#{1,6})\s+(.+)$", line)
+        bullet = line.startswith("- ")
+        if in_list and not bullet:
+            parts.append("</ul>")
+            in_list = False
+        if heading:
+            level = max(2, len(heading.group(1)))
+            parts.append(f"<h{level}>{escaped(heading.group(2))}</h{level}>")
+        elif bullet:
+            if not in_list:
+                parts.append("<ul>")
+                in_list = True
+            parts.append(f"<li>{escaped(line[2:])}</li>")
+        elif line:
+            parts.append(f"<p>{escaped(line)}</p>")
+    if in_list:
+        parts.append("</ul>")
+    return "".join(parts)
+
+
 @app.get("/series/{sid}/prep-sheet", response_class=HTMLResponse)
 def prep_sheet(sid: str) -> HTMLResponse:
     store = load_store()
@@ -353,6 +403,9 @@ def prep_sheet(sid: str) -> HTMLResponse:
     a_name, b_name = store.team_name(ss.team_a).strip(), store.team_name(ss.team_b).strip()
     parts = [f"<h1>Series prep: {e(a_name)} vs {e(b_name)}</h1>",
              f"<p>Best of {ss.best_of} · Fearless: {e(ss.mode)} · Data: {'GRID pro matches 2025–2026' if store.source == 'grid' else 'synthetic demo league'}</p>"]
+    snap = snapshot(sid)
+    brief = build_brief_data(store, snap)
+    parts.append(_brief_html(brief))
     for gn in range(1, ss.best_of + 1):
         g = ss.games[gn - 1]
         if not g:

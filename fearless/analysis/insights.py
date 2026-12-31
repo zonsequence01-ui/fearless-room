@@ -56,14 +56,15 @@ def how_to_win_cards(store: Store, an: Analyzer, ss: SeriesState, game_number: i
     # 2. opponent comfort picks still available in this game
     locked_opp = set(ss.fearless_locked(game_number, opp if ss.mode == "soft" else None))
     banned = set(ss.bans(game_number))
-    opp_depth = pool_depth(an.pools(opp), locked_opp, banned)
+    picked = set(ss.picks(game_number, us) + ss.picks(game_number, opp))
+    opp_depth = pool_depth(an.pools(opp), locked_opp, banned, picked)
     thin = [d for d in opp_depth if d["level"] != "ok"]
     for d in thin:
         cards.append({
             "kind": "pool", "title": f"{opp_name} {d['role']} pool is {d['level']}",
             "text": f"{d['player'].strip()} has {d['available_count']} comfort pick(s) left for {d['role']}"
                     + (f": {', '.join(d['available'])}." if d["available"] else "."),
-            "evidence": f"Comfort pool {d['comfort_total']}; lost to Fearless: {', '.join(d['lost_to_fearless']) or 'none'}; banned now: {', '.join(d['banned_now']) or 'none'}.",
+            "evidence": f"Comfort pool {d['comfort_total']}; lost to Fearless: {', '.join(d['lost_to_fearless']) or 'none'}; banned now: {', '.join(d['banned_now']) or 'none'}; picked now: {', '.join(d['picked_now']) or 'none'}.",
             "low_sample": False,
         })
     avail_threats = []
@@ -72,13 +73,13 @@ def how_to_win_cards(store: Store, an: Analyzer, ss: SeriesState, game_number: i
 
     # 3. our own pool depth
     locked_us = set(ss.fearless_locked(game_number, us if ss.mode == "soft" else None))
-    us_depth = pool_depth(an.pools(us), locked_us, banned)
+    us_depth = pool_depth(an.pools(us), locked_us, banned, picked)
     for d in us_depth:
         if d["level"] != "ok":
             cards.append({
                 "kind": "pool-self", "title": f"Our {d['role']} pool is {d['level']}",
                 "text": f"{d['player'].strip()} has {d['available_count']} comfort pick(s) left for {d['role']}. Plan this role early.",
-                "evidence": f"Lost to Fearless: {', '.join(d['lost_to_fearless']) or 'none'}.",
+                "evidence": f"Lost to Fearless: {', '.join(d['lost_to_fearless']) or 'none'}; banned now: {', '.join(d['banned_now']) or 'none'}; picked now: {', '.join(d['picked_now']) or 'none'}.",
                 "low_sample": False,
             })
 

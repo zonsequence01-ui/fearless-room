@@ -37,7 +37,8 @@ require('./docs/engine.js');
         assert result["locks"] == {}
         assert result["a"] == result["b"] == []
         assert "Ahri" not in result["unavailable"]
-        assert "## Fearless Vault (0)" in result["markdown"]
+        assert "## 5. Fearless Vault & Coach Notes" in result["markdown"]
+        assert "**Locked champions (0):** None yet" in result["markdown"]
     else:
         assert result["locks"]["Ahri"]["game"] == 1
         assert result["a"] == ["Ahri"]

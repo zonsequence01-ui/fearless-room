@@ -27,7 +27,7 @@ Fearless Room is designed with strict separation between the coaching engine and
 - Supports **Hard Fearless** (both teams' prior picks locked), **Soft Fearless** (own team's prior picks locked), and **Off**, with full undo/reset and historical series replay.
 
 ### 3.2 Remaining Power-Pool Heatmap & Role Pinch Detection (`fearless/analysis/pools.py`, `fearless/analysis/comp.py`)
-- Builds per-player comfort pools (filtering one-off picks) and subtracts active Fearless locks and current-game bans in real time.
+- Builds per-player comfort pools (filtering one-off picks) and subtracts active Fearless locks, current-game bans, and current-game picks in real time across both Python and the browser engine.
 - Classifies every role on both teams as **SAFE** (≥3 comfort picks open), **THIN** (2), **CRITICAL** (1), or **CHOKED** (0), surfacing role-pinch ban targets immediately.
 
 ### 3.3 Live Composition Diagnostics (`fearless/analysis/comp.py`)
@@ -53,5 +53,5 @@ Fearless Room is designed with strict separation between the coaching engine and
 - Both views report the draft rules recorded for that history, or say the rules are unknown, and are presented as observed history.
 
 ## 4. Verification & Riot / GRID Compliance
-- **Automated Test Suite:** 119 unit, API and Python/browser parity tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
+- **Automated Test Suite:** 200 unit, API and Python/browser parity tests (`pytest`) + headless Playwright UI smoke tests across both the FastAPI server and the static GitHub Pages demo.
 - **Data Governance:** 100% synthetic data in the public repo and live web demo; no GRID data, no Riot private APIs, no personal data.

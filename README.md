@@ -10,7 +10,7 @@ Try the full interactive Fearless Draft + Macro Scouting experience directly in 
 
 👉 **https://zonsequence01-ui.github.io/fearless-room/**
 
-Click **"Jump to Game 3 Fearless Pinch (20 locks)"** on the landing screen to immediately inspect active Fearless locks, role pinch warnings, the 5-role pool heatmap, and live composition diagnostics.
+Click **"Open Game 3 Fearless Pinch (20 locks)"** or **"Scout Game 3–5 Shifts"** on the landing screen to immediately inspect active Fearless locks, role pinch warnings, the 5-role pool heatmap, and live composition diagnostics.
 
 ## Features
 
@@ -62,7 +62,7 @@ Set `STL_DATA_DIR` if the data repo is somewhere else. See [docs/DATA.md](docs/D
 
 ## Tests
 
-119 tests cover the rules, analysis, API and parity between the Python backend and the browser demo. The parity tests need Node and are skipped without it.
+200 tests cover the rules, analysis, API and parity between the Python backend and the browser demo. The parity tests need Node and are skipped without it.
 
 ```bash
 python -m pytest -q

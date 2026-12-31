@@ -1,6 +1,6 @@
 # Building Fearless Room with JetBrains Junie
 
-Fearless Room is a series-level Fearless Draft prep tool for League of Legends coaches. This page records how JetBrains Junie CLI 26.12.2 was used on 30 December 2026 to add two scouting features, fix five rule and parity bugs, and clean up the layout on small screens. The test suite went from 34 to 119 passing tests over seven Junie runs.
+Fearless Room is a series-level Fearless Draft prep tool for League of Legends coaches. This page records how JetBrains Junie CLI 26.12.2 was used on 30–31 December 2026 to add two scouting features, fix rule and comfort-pool parity bugs, unify the exported scouting brief, and tighten the landing and draft layouts. The test suite went from 34 to 200 passing tests over eleven Junie runs.
 
 ## Who did what
 
@@ -28,8 +28,12 @@ The entrant signed Junie in to their JetBrains account and chose to have an AI a
 | 5 | Review fixes for run 4 | 9 min | 97 |
 | 6 | Build Late-series shift | 11.5 min | 112 |
 | 7 | Review fixes for run 6, layout and flex roles | 7.5 min | 119 |
+| 8 | Unify comfort pools and subtract current-game picks | 5 min | 147 |
+| 9 | Unify scouting brief exports across Python and browser | 12 min | 199 |
+| 10 | Redesign landing screen and single-row desktop chrome | 5.5 min | 200 |
+| 11 | Visual review fixes for badge and 320px matchup wrapping | 3 min | 200 |
 
-Each run used `junie --trust-project --max-steps 80 --output-format json --task "<prompt>"`. Runs 2 and 5 resumed the previous session with `--session-id`. All usage came from the account's included JetBrains AI quota.
+Each run used `junie --trust-project --max-steps 80 --output-format json --task "<prompt>"`. Runs 2, 5, and 11 resumed the previous session with `--session-id`. All usage came from the account's included JetBrains AI quota.
 
 ## Round one: Opponent picks still open
 
@@ -146,9 +150,18 @@ Run 7 also handled the leftovers from round one:
 - Below 820px the header no longer sticks to the top of the screen, and the setup controls sit in a two-column grid.
 - The pool heatmap scrolls inside its own container on narrow screens.
 
+## Round three: closing the remaining gaps and tightening the first screen
+
+After round two, two concrete issues from Junie's earlier planning list were still open, and inspecting the live screenshots at 1440px exposed a bigger design problem:
+
+1. **Comfort-pool mismatch broke the Game 3 Pinch demo.** Because `fearless_pool_heatmap` in `fearless/analysis/comp.py` and both `poolDepth` and `poolHeatmap` in `docs/engine.js` counted every champion a player had ever played (10 to 14 champions) instead of `comfort_pool()`, clicking "Jump to Game 3 Fearless Pinch (20 locks)" showed all 10 roles as `SAFE`. Run 8 unified every pool display on `comfort_pool()`, subtracted current-game picks as well as Fearless locks and bans, and added Node parity tests. On the default Game 3 scenario, Golden Lynx now shows 1 `CRITICAL` role (jungle, 1/4) and 1 `THIN` role (top, 2/5), and Amber Wolves shows 1 `THIN` role (bottom, 2/5).
+2. **Scouting brief export parity.** Run 9 added *Opponent picks still open* and *Late-series shift & Role pivots* to `fearless/analysis/brief.py`, the printable HTML prep sheet, and `docs/engine.js`, and restored Coach Notes, Opponent Ban Priorities, and Side Splits to the browser Markdown export with parity tests.
+3. **First-30-seconds screen and desktop chrome.** At 1440px the old landing screen was a text wall with two competing blue primary buttons, and the topbar and seriesbar wrapped onto four rows (~220px). Run 10 demoted the topbar "Start series" button to a secondary style, kept both bars on single rows (62px and 59px at 1440px), added a "Scout Game 3–5 Shifts" shortcut next to the Game 3 Pinch button, and structured the landing page around three concise capability panels and a live data provenance line.
+4. **Visual review (Run 11).** Inspecting the Run 10 screenshots caught two truncations: the demo badge clipped to `Demo mode · synthetic le...` and team names clipped to `Golden ...` at 320px. Run 11 shortened the badge to `Synthetic demo` and allowed mobile matchup headers to wrap.
+
 ## What is still open
 
-Two items from Junie's planning list were not addressed. The pool heatmap counts every champion a player has played, while pool depth uses a narrower comfort pool. The browser's Markdown export leaves out the notes, ban priorities and side splits that the Python export includes. The late-series numbers describe what happened in past series and are labeled that way in the app.
+The late-series numbers describe what happened in past series and are labeled that way in the app. The synthetic demo has no champion that meets the 15% secondary-role threshold, so flex-role filtering is verified on unit-test fixtures rather than visible on the demo data.
 
 ## Earlier PyCharm work
 
@@ -156,7 +169,7 @@ Before this feature, the project was checked with PyCharm 2025.3's command-line 
 
 ## Result
 
-- 119 of 119 pytest tests pass. The browser parity tests run `docs/engine.js` under Node and skip when Node is not installed.
+- 200 of 200 pytest tests pass. The browser parity tests run `docs/engine.js` under Node and skip when Node is not installed.
 - Headless Playwright smoke tests pass on both the FastAPI server and the static browser demo, with no console errors or failed requests.
 - Every tab was checked at 1440px, 390px and 320px with no horizontal page overflow. The lowest measured text contrast in those tabs was 6.04:1.
 - The public repository and demo contain only synthetic data.

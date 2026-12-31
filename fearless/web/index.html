@@ -13,7 +13,7 @@
       <span class="logo" aria-hidden="true"></span>
       <div>
         <strong>Fearless Room</strong>
-        <span class="sub">Series-level draft prep for League of Legends coaches</span>
+        <span class="sub">Series draft prep</span>
       </div>
     </div>
     <nav class="setup" id="setup">
@@ -29,7 +29,7 @@
       <label>Our side G1
         <select id="side"><option value="blue" selected>Blue</option><option value="red">Red</option></select>
       </label>
-      <button class="primary" id="startBtn">Start series</button>
+      <button class="ghost" id="startBtn">Start series</button>
     </nav>
     <div class="status">
       <span id="dataBadge" class="badge">…</span>
@@ -104,17 +104,28 @@
   </main>
 
   <section class="welcome" id="welcome">
-    <h1>Plan the whole series, not one draft at a time.</h1>
-    <p>Under hard Fearless Draft every champion picked earlier in a series is gone for both teams. Soft Fearless locks only a team's own earlier picks; off carries no locks. Fearless Room tracks your selected rules across a Bo3 or Bo5, shows how deep each player's remaining pool is, and puts the opponent's draft tendencies and early-game habits next to the board, each with its sample size.</p>
-    <ol>
-      <li>Pick our team and the opponent, then start a series.</li>
-      <li>Run the draft in order. Locks follow the selected rules automatically.</li>
-      <li>Or load a past series to review its recorded drafts under the selected rules.</li>
-    </ol>
+    <h1>Plan the whole Bo5, not one draft at a time.</h1>
+    <p class="welcome-intro">Fearless Room tracks Hard and Soft Fearless locks across a series and surfaces role pinches. Pair live comp diagnostics with observed opponent scouting.</p>
     <div class="quickstarts">
-      <button class="primary" id="qsPinchBtn">Jump to Game 3 Fearless Pinch (20 locks)</button>
+      <button class="primary" id="qsPinchBtn">Open Game 3 Fearless Pinch (20 locks)</button>
+      <button class="ghost" id="qsShiftBtn">Scout Game 3–5 Shifts</button>
       <button class="ghost" id="qsBo5Btn">Start fresh Bo5</button>
     </div>
+    <div class="welcome-grid">
+      <article class="welcome-panel">
+        <h2>Fearless Pool Pinch</h2>
+        <p>Tracks every locked champion across games and rates each player's remaining comfort pool (SAFE, THIN, CRITICAL, CHOKED).</p>
+      </article>
+      <article class="welcome-panel">
+        <h2>Opponent Tendencies &amp; G3–5 Shifts</h2>
+        <p>Shows opponent picks still open for unfilled roles, matched-series Game 1 vs Game 3–5 rate changes, and observed role pivots.</p>
+      </article>
+      <article class="welcome-panel">
+        <h2>Live Comp &amp; One-Click Brief</h2>
+        <p>Scores AP/AD split, engage, frontline, and tempo after every pick, and exports the full series brief as Markdown, JSON, or a printable prep sheet.</p>
+      </article>
+    </div>
+    <p class="welcome-meta" id="welcomeMeta"></p>
   </section>
 
   <dialog id="replayDlg">

@@ -7,6 +7,7 @@ depletion heatmap across both teams.
 """
 from __future__ import annotations
 
+from fearless.analysis.pools import comfort_pool
 from fearless.config import ROLES
 from fearless.store import Store
 
@@ -263,8 +264,10 @@ def fearless_pool_heatmap(
     locked_a: set[str],
     locked_b: set[str],
     banned: set[str],
+    picked: set[str] | None = None,
 ) -> dict:
-    """Build a 5-role x 2-team Remaining Power-Pool Heatmap under current Fearless locks."""
+    """Build a 5-role x 2-team heatmap after locks, current bans and picks."""
+    picked = picked or set()
     by_role_a = {p["role"]: p for p in pools_a}
     by_role_b = {p["role"]: p for p in pools_b}
     rows = []
@@ -275,8 +278,8 @@ def fearless_pool_heatmap(
             ("team_b", team_b_id, by_role_b, locked_b),
         ):
             info = by_role.get(role) or {"player": "?", "champions": []}
-            champs = info.get("champions", [])
-            rem = [c for c in champs if c["champion"] not in locked and c["champion"] not in banned]
+            champs = comfort_pool(info)
+            rem = [c for c in champs if c["champion"] not in locked and c["champion"] not in banned and c["champion"] not in picked]
             locked_here = [c["champion"] for c in champs if c["champion"] in locked]
             banned_here = [c["champion"] for c in champs if c["champion"] in banned and c["champion"] not in locked]
             power_rem = [

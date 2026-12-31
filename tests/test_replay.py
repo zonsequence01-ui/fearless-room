@@ -112,7 +112,7 @@ const series = (id, other, n) => ({series_id: id, games: Array.from({length: n},
 async function api() { return [series('short', 'C', 2), series('other', 'C', 3), series('same', 'B', 3)]; }
 function render() {} function toast(e) { throw new Error(e); }
 const document = {querySelector: () => null};
-eval(src.slice(src.indexOf('if ($("qsPinchBtn"))'), src.indexOf('(window.FEARLESS_READY')));
+eval(src.slice(src.indexOf('async function openQuickstart('), src.indexOf('(window.FEARLESS_READY')));
 (async () => { await $('qsPinchBtn').onclick(); console.log(JSON.stringify(calls)); })().catch(e => { console.error(e); process.exit(1); });
 """
     result = subprocess.run([shutil.which("node"), "-e", js], cwd=Path(__file__).resolve().parent.parent,

@@ -58,20 +58,22 @@ def comfort_pool(p: dict, max_size: int = 6, coverage: float = 0.7) -> list[dict
     return out
 
 
-def pool_depth(pools: list[dict], locked: set[str], banned: set[str] | None = None) -> list[dict]:
-    """For each player: comfort picks still available after Fearless locks and current bans."""
+def pool_depth(pools: list[dict], locked: set[str], banned: set[str] | None = None, picked: set[str] | None = None) -> list[dict]:
+    """For each player: comfort picks still available after locks, bans and picks."""
     banned = banned or set()
+    picked = picked or set()
     rows = []
     for p in pools:
         comfort = comfort_pool(p)
-        avail = [c for c in comfort if c["champion"] not in locked and c["champion"] not in banned]
+        avail = [c for c in comfort if c["champion"] not in locked and c["champion"] not in banned and c["champion"] not in picked]
         lost = [c["champion"] for c in comfort if c["champion"] in locked]
         banned_now = [c["champion"] for c in comfort if c["champion"] in banned and c["champion"] not in locked]
+        picked_now = [c["champion"] for c in comfort if c["champion"] in picked and c["champion"] not in locked and c["champion"] not in banned]
         level = "ok" if len(avail) >= 3 else "thin" if len(avail) == 2 else "critical"
         rows.append({
             "player_id": p["player_id"], "player": p["player"], "role": p["role"],
             "comfort_total": len(comfort), "available": [c["champion"] for c in avail],
-            "available_count": len(avail), "lost_to_fearless": lost, "banned_now": banned_now, "level": level,
+            "available_count": len(avail), "lost_to_fearless": lost, "banned_now": banned_now, "picked_now": picked_now, "level": level,
         })
     return rows
 

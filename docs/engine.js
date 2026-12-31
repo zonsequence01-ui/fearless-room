@@ -99,16 +99,17 @@
     ss.games[gn - 1].push({ seq: step.index, kind: step.kind, side: step.side, team_id: step.team_id, champion: champ });
   }
 
-  function poolDepth(pools, lockedSet, bannedSet) {
-    return pools.map((p) => {
+  function poolDepth(pools, lockedSet, bannedSet, pickedSet = new Set()) {
+    return comfortPools(pools).map((p) => {
       const lost = p.champions.filter((c) => lockedSet.has(c.champion)).map((c) => c.champion);
       const banned = p.champions.filter((c) => !lockedSet.has(c.champion) && bannedSet.has(c.champion)).map((c) => c.champion);
-      const rem = p.champions.filter((c) => !lockedSet.has(c.champion) && !bannedSet.has(c.champion)).map((c) => c.champion);
+      const picked = p.champions.filter((c) => !lockedSet.has(c.champion) && !bannedSet.has(c.champion) && pickedSet.has(c.champion)).map((c) => c.champion);
+      const rem = p.champions.filter((c) => !lockedSet.has(c.champion) && !bannedSet.has(c.champion) && !pickedSet.has(c.champion)).map((c) => c.champion);
       const n = rem.length;
       return {
         player_id: p.player_id, player: p.player, role: p.role,
         comfort_total: p.champions.length, available_count: n,
-        available: rem, lost_to_fearless: lost, banned_now: banned,
+        available: rem, lost_to_fearless: lost, banned_now: banned, picked_now: picked,
         level: n <= 1 ? "critical" : n === 2 ? "thin" : "ok",
       };
     });
@@ -180,12 +181,13 @@
 
   function buildHeatmap(ss, gn, blockA, blockB) {
     const la = new Set(blockA.fearless_locked), lb = new Set(blockB.fearless_locked), ban = new Set(bansInGame(ss, gn));
-    const mapA = Object.fromEntries(blockA.pools.map((p) => [p.role, p]));
-    const mapB = Object.fromEntries(blockB.pools.map((p) => [p.role, p]));
+    const picked = new Set(picksInGame(ss, gn));
+    const mapA = Object.fromEntries(comfortPools(blockA.pools).map((p) => [p.role, p]));
+    const mapB = Object.fromEntries(comfortPools(blockB.pools).map((p) => [p.role, p]));
     const rows = ROLES.map((role) => {
       const makeCell = (tid, info, lset) => {
         const champs = (info && info.champions) || [];
-        const rem = champs.filter((c) => !lset.has(c.champion) && !ban.has(c.champion));
+        const rem = champs.filter((c) => !lset.has(c.champion) && !ban.has(c.champion) && !picked.has(c.champion));
         const n = rem.length;
         return {
           team_id: tid,
@@ -316,7 +318,7 @@
           kind: "tactical",
           title: "Fearless pinch on " + teamName(opp) + " " + row.role.toUpperCase() + " (" + ob.player + ")",
           text: "Only " + ob.remaining_comfort + " of " + ob.total_comfort + " comfort picks remain open (" + (ob.remaining_champs.slice(0, 3).join(", ") || "none") + "). Target this role in Phase 1/2 bans.",
-          evidence: ob.locked_count + " Fearless-locked, " + ob.banned_count + " banned",
+          evidence: ob.locked_count + " Fearless-locked, " + ob.banned_count + " banned, " + (ob.total_comfort - ob.remaining_comfort - ob.locked_count - ob.banned_count) + " picked",
         });
       }
     }
@@ -384,7 +386,7 @@
       const pools = BUNDLE.pools[tid] || [];
       return {
         team_id: tid, name: teamName(tid), side: sideOf(ss, tid, gn),
-        pools, depth: poolDepth(pools, new Set(locked), new Set(banned)),
+        pools, depth: poolDepth(pools, new Set(locked), new Set(banned), new Set(picksInGame(ss, gn))),
         fearless_locked: locked.slice().sort(), picks: picksInGame(ss, gn, tid),
       };
     };
@@ -431,50 +433,134 @@
   function buildBrief(sid) {
     const snap = snapshot(sid);
     const s = snap.series, opp = snap.team_b, us = snap.team_a;
-    const tAll = (BUNDLE.tendencies[opp.team_id] || {}).all || {};
+    const tendency = BUNDLE.tendencies[opp.team_id] || {};
+    const tAll = tendency.all || {};
+    const shift = BUNDLE.shifts[opp.team_id];
     return {
       title: "Fearless Room Scouting Brief — " + us.name + " vs " + opp.name,
       source: snap.source,
       series: { id: s.id, best_of: s.best_of, mode: s.mode, current_game: snap.game_number, our_team: us.name, our_side: us.side, opponent: opp.name, opponent_side: opp.side },
-      win_estimate: { team_a_win: Number(snap.win.team_a_win.toFixed(4)), blue_win: Number(snap.win.blue_win.toFixed(4)), interval: [Number(snap.win.low.toFixed(4)), Number(snap.win.high.toFixed(4))] },
-      ban_priorities: (tAll.bans_phase_1 || []).slice(0, 6).map((r) => ({ champion: r.champion, phase1_bans: r.count, n: r.n, rate: Number((r.rate || 0).toFixed(3)) })),
+      win_estimate: { team_a_win: Number(pythonFixed(snap.win.team_a_win, 4)), blue_win: Number(pythonFixed(snap.win.blue_win, 4)), interval: [Number(pythonFixed(snap.win.low, 4)), Number(pythonFixed(snap.win.high, 4))] },
+      sample: tendency.sample || {},
+      ban_priorities: (tAll.bans_phase_1 || []).slice(0, 6).map((r) => ({ champion: r.champion, phase1_bans: r.count, n: r.n, rate: Number(pythonFixed(r.rate || 0, 3)) })),
+      opponent_top_picks: (tAll.picks || []).slice(0, 6).map((r) => ({ champion: r.champion, count: r.count, n: r.n, rate: Number(pythonFixed(r.rate || 0, 3)) })),
       opponent_side_splits: tAll.sides || {},
+      opponent_macro: BUNDLE.macro[opp.team_id],
+      opponent_picks_still_open: snap.opponent_outlook,
+      late_series_shift: { ...shift.comparisons["3+"], pivot_sample: shift.pivot_sample, role_pivots: shift.role_pivots },
+      draft_complete: snap.next_step === null,
       composition: snap.comp,
       pool_heatmap: snap.heatmap,
       how_to_win: snap.cards,
-      fearless_vault: Object.keys(snap.fearless_locked || {}),
+      fearless_vault: snap.fearless_locked,
       notes: s.notes,
     };
   }
 
+  function roundEven(n) {
+    const floor = Math.floor(n);
+    return n - floor === 0.5 ? floor + (floor % 2 !== 0 ? 1 : 0) : Math.round(n);
+  }
+
+  function pythonFixed(n, digits) {
+    const scale = 10 ** digits, scaled = Math.abs(n) * scale;
+    // Exactly representable decimal half-ties round to even in Python, not away from zero.
+    if (scaled - Math.floor(scaled) === 0.5 && Number.isInteger(Math.abs(n) * 2 ** (digits + 1))) {
+      return (roundEven(n * scale) / scale).toFixed(digits);
+    }
+    return n.toFixed(digits);
+  }
+
+  function scoutingSections(b) {
+    const sections = [], outlook = b.opponent_picks_still_open;
+    if (outlook && !b.draft_complete) {
+      const lines = [];
+      if (outlook.rows.length) {
+        lines.push("Historical picks from the " + outlook.basis + " game bucket (n=" + outlook.n + "); 95% intervals.");
+        for (const r of outlook.rows) {
+          lines.push(r.champion + " (" + r.role + "): " + r.count + "/" + r.n + " (" + roundEven(r.rate * 100) + "%) (95% interval " + roundEven(r.ci_low * 100) + "%–" + roundEven(r.ci_high * 100) + "%)" + (r.low_sample ? " · Small sample" : ""));
+        }
+      } else lines.push(outlook.reason || "No historical picks are available.");
+      sections.push(["Opponent Picks Still Open", lines]);
+    }
+    const shift = b.late_series_shift;
+    if (shift) {
+      const sample = shift.sample;
+      const lines = ["Observed history, not evidence of cause.",
+        "Games 3–5 vs Game 1: " + sample.series + " series matched; " + sample.game1_games + " Game 1 games and " + sample.later_games + " later games. " + sample.rules_summary + (sample.low_sample ? " Small sample." : "")];
+      if (shift.reason) lines.push(shift.reason);
+      for (const [label, key] of [["Picked more often late", "picks_positive"], ["Picked less often late", "picks_negative"], ["Phase-1 ban changes", "bans_phase_1"]]) {
+        const changes = (shift[key] || []).map((r) => r.champion + ": " + r.game1_count + "/" + sample.game1_games + " → " + r.later_count + "/" + sample.later_games + " (" + (r.delta_pp >= 0 ? "+" : "") + pythonFixed(r.delta_pp, 1) + " pts)");
+        lines.push(label + ": " + (changes.join("; ") || "None in this sample") + ".");
+      }
+      const p = shift.pivot_sample;
+      lines.push("Role pivots: after the usual role pick was selected earlier in the series; " + p.games + " games across " + p.series + " series. " + p.rules_summary + (p.low_sample ? " Small sample." : ""));
+      if (shift.role_pivots.length) {
+        for (const r of shift.role_pivots) {
+          lines.push(r.role + " (usual: " + r.from + "): " + r.replacements.map((c) => c.champion + " " + c.count + "/" + r.n).join(", ") + (r.low_sample ? " · Small sample" : ""));
+        }
+      } else lines.push(!p.games ? "No observed role pivots." : "No roles have at least 3 observed games.");
+      sections.push(["Late-Series Shift & Role Pivots", lines]);
+    }
+    return sections;
+  }
+
   function exportMarkdown(sid) {
     const b = buildBrief(sid);
-    const s = b.series, w = b.win_estimate;
+    const s = b.series, w = b.win_estimate, sample = b.sample;
     const lines = [
       "# " + b.title, "",
       "- **Format:** Bo" + s.best_of + " (" + s.mode.toUpperCase() + " Fearless) · **Game " + s.current_game + "**",
       "- **Sides:** " + s.our_team + " (" + s.our_side.toUpperCase() + ") vs " + s.opponent + " (" + s.opponent_side.toUpperCase() + ")",
-      "- **Directional estimate (" + s.our_team + "):** " + Math.round(w.team_a_win * 100) + "% (Blue 80% band: " + Math.round(w.interval[0] * 100) + "%–" + Math.round(w.interval[1] * 100) + "%)",
-      "", "## Fearless Pool Heatmap",
+      "- **Data source:** " + b.source + " (opponent sample: " + (sample.games || 0) + " games / " + (sample.series || 0) + " series)",
+      "- **Directional draft estimate (" + s.our_team + "):** " + roundEven(w.team_a_win * 100) + "% (Blue 80% bootstrap band: " + roundEven(w.interval[0] * 100) + "%–" + roundEven(w.interval[1] * 100) + "%)",
+      "", "## 1. Opponent Ban Priorities & Side Splits",
     ];
-    for (const r of b.pool_heatmap.rows) {
-      lines.push("- **" + r.role.toUpperCase() + "** — " + s.our_team + " (" + r.team_a.player + "): " + r.team_a.remaining_comfort + "/" + r.team_a.total_comfort + " [" + r.team_a.pinch_risk.toUpperCase() + "] | " + s.opponent + " (" + r.team_b.player + "): " + r.team_b.remaining_comfort + "/" + r.team_b.total_comfort + " [" + r.team_b.pinch_risk.toUpperCase() + "]");
+    for (const side of ["blue", "red"]) {
+      const st = b.opponent_side_splits[side];
+      if (st && st.n > 0) lines.push("- **" + side[0].toUpperCase() + side.slice(1) + " side:** " + st.count + "W–" + (st.n - st.count) + "L (" + roundEven((st.rate || 0) * 100) + "%, n=" + st.n + ")");
     }
-    lines.push("", "## Live Composition Diagnostics");
+    if (b.ban_priorities.length) lines.push("- **Opponent Phase-1 Bans:** " + b.ban_priorities.map((r) => r.champion + " (" + r.phase1_bans + "/" + r.n + ", " + roundEven(r.rate * 100) + "%)").join(", "));
+    if (b.opponent_top_picks.length) lines.push("- **Opponent Most Picked:** " + b.opponent_top_picks.map((r) => r.champion + " (" + r.count + "/" + r.n + ", " + roundEven(r.rate * 100) + "%)").join(", "));
+    for (const [heading, items] of scoutingSections(b)) {
+      lines.push("", "## " + heading, ...items.map((item) => "- " + item));
+    }
+    lines.push("", "## 2. Fearless Pool Depth & Role Pinch Alerts");
+    for (const r of b.pool_heatmap.rows) {
+      lines.push("- **" + r.role.toUpperCase() + "** — " + s.our_team + " (" + r.team_a.player + "): " + r.team_a.remaining_comfort + "/" + r.team_a.total_comfort + " [" + r.team_a.pinch_risk.toUpperCase() + "] | " + s.opponent + " (" + r.team_b.player + "): " + r.team_b.remaining_comfort + "/" + r.team_b.total_comfort + " [" + r.team_b.pinch_risk.toUpperCase() + "] (open: " + (r.team_b.remaining_champs.slice(0, 4).join(", ") || "CHOKED") + ")");
+    }
+    lines.push("", "## 3. Live Composition Diagnostics");
     for (const k of ["blue", "red"]) {
       const c = b.composition[k];
-      lines.push("- **" + k.toUpperCase() + " (" + c.identity + "):** " + c.ap_pct + "% AP / " + c.ad_pct + "% AD · Engage " + c.engage + " · Frontline " + c.frontline + " · Early " + c.early + " · Late " + c.late);
+      if (!c) continue;
+      lines.push("- **" + k.toUpperCase() + " (" + c.identity + "):** " + c.ap_pct + "% AP / " + c.ad_pct + "% AD · Engage " + c.engage + "/100 · Frontline " + c.frontline + "/100 · Early " + c.early + "/100 · Late " + c.late + "/100");
       for (const wrn of c.warnings || []) lines.push("  - [" + wrn.severity.toUpperCase() + "] " + wrn.text);
     }
-    lines.push("", "## How to Win");
-    for (const c of b.how_to_win) lines.push("- **" + c.title + ":** " + c.text + " *(" + c.evidence + ")*");
-    lines.push("", "## Fearless Vault (" + b.fearless_vault.length + ")", b.fearless_vault.join(", ") || "None yet");
+    for (const edge of b.composition.edges || []) lines.push("- **Matchup edge:** " + edge);
+    lines.push("", "## 4. Data-Backed How-to-Win Cards");
+    if (b.how_to_win.length) {
+      for (const c of b.how_to_win) lines.push("- **" + c.title + ":** " + (c.text || "") + " *(" + (c.evidence || "") + ")*");
+    } else lines.push("- No significant cards for current sample.");
+    const vault = Object.keys(b.fearless_vault || {});
+    lines.push("", "## 5. Fearless Vault & Coach Notes", "- **Locked champions (" + vault.length + "):** " + (vault.join(", ") || "None yet"));
+    const notes = Object.entries(b.notes || {}).filter(([, value]) => String(value).trim());
+    if (notes.length) {
+      lines.push("", "### Coach Notes");
+      for (const [key, value] of notes) lines.push("- **" + key + ":** " + String(value).trim());
+    }
     return lines.join("\n") + "\n";
   }
 
   function prepSheetHtml(sid) {
     const md = exportMarkdown(sid);
-    return "<!doctype html><html><head><meta charset='utf-8'><title>Fearless Room Prep Sheet</title><style>body{font:14px/1.6 system-ui,sans-serif;max-width:860px;margin:30px auto;padding:0 20px;color:#111}pre{white-space:pre-wrap;font-family:inherit}@media print{button{display:none}}</style></head><body><button onclick='print()'>Print / Save PDF</button><pre>" + md.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])) + "</pre></body></html>";
+    const esc = (s) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[c]));
+    const content = md.split("\n").map((line) => {
+      const heading = line.match(/^(#{1,3}) (.*)$/);
+      if (heading) return "<h" + heading[1].length + ">" + esc(heading[2]) + "</h" + heading[1].length + ">";
+      if (!line) return "";
+      return "<div>" + esc(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>") + "</div>";
+    }).join("");
+    return "<!doctype html><html><head><meta charset='utf-8'><title>Fearless Room Prep Sheet</title><style>body{font:14px/1.6 system-ui,sans-serif;max-width:860px;margin:30px auto;padding:0 20px;color:#111}div{white-space:pre-wrap}@media print{button{display:none}}</style></head><body><button onclick='print()'>Print / Save PDF</button>" + content + "</body></html>";
   }
 
   async function handle(path, opts = {}) {
@@ -578,7 +664,7 @@
       const lockedNow = fearlessLocked(ss, gn).sort();
       const lockedAfter = [...new Set([...fearlessLocked(ss, gn + 1), ...extra])].sort();
       const makeT = (tid) => {
-        const pools = comfortPools(BUNDLE.pools[tid] || []);
+        const pools = BUNDLE.pools[tid] || [];
         return { team_id: tid, name: teamName(tid), before: poolDepth(pools, new Set(fearlessLocked(ss, gn, tid)), new Set()), after: poolDepth(pools, new Set([...fearlessLocked(ss, gn + 1, tid), ...(ss.mode === "hard" || tid === team ? extra : [])]), new Set()) };
       };
       return { locked_now: lockedNow, locked_after: lockedAfter, teams: [makeT(ss.team_a), makeT(ss.team_b)] };

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fearless.analysis.macro import macro_profile
+from fearless.analysis.shift import late_series_shift
 from fearless.analysis.tendencies import tendencies
 
 
@@ -54,12 +55,68 @@ def build_brief_data(store, snap: dict) -> dict:
         "opponent_top_picks": top_picks,
         "opponent_side_splits": t_all.get("sides", {}),
         "opponent_macro": macro,
+        "opponent_picks_still_open": snap.get("opponent_outlook"),
+        "late_series_shift": late_series_shift(store, opp["team_id"], "3+"),
+        "draft_complete": "next_step" in snap and snap["next_step"] is None,
         "composition": snap.get("comp", {}),
         "pool_heatmap": snap.get("heatmap", {}),
         "how_to_win": snap.get("cards", []),
         "fearless_vault": snap.get("fearless_locked", []),
         "notes": s.get("notes", {}),
     }
+
+
+def scouting_sections(brief: dict) -> list[tuple[str, list[str]]]:
+    """Format the observed scouting evidence shared by the brief exports."""
+    sections = []
+    outlook = brief.get("opponent_picks_still_open")
+    if outlook is not None and not brief.get("draft_complete", False):
+        rows = outlook.get("rows", [])
+        lines = []
+        if rows:
+            lines.append(f"Historical picks from the {outlook['basis']} game bucket (n={outlook['n']}); 95% intervals.")
+            for row in rows:
+                lines.append(f"{row['champion']} ({row['role']}): {row['count']}/{row['n']} ({round(row['rate'] * 100)}%) "
+                             f"(95% interval {round(row['ci_low'] * 100)}%–{round(row['ci_high'] * 100)}%)"
+                             + (" · Small sample" if row.get("low_sample") else ""))
+        else:
+            lines.append(outlook.get("reason") or "No historical picks are available.")
+        sections.append(("Opponent Picks Still Open", lines))
+
+    shift = brief.get("late_series_shift")
+    if shift is not None:
+        sample = shift["sample"]
+        lines = ["Observed history, not evidence of cause.",
+                 f"Games 3–5 vs Game 1: {sample['series']} series matched; "
+                 f"{sample['game1_games']} Game 1 games and {sample['later_games']} later games. "
+                 f"{sample['rules_summary']}" + (" Small sample." if sample.get("low_sample") else "")]
+        if shift.get("reason"):
+            lines.append(shift["reason"])
+        for label, key in (("Picked more often late", "picks_positive"),
+                           ("Picked less often late", "picks_negative"),
+                           ("Phase-1 ban changes", "bans_phase_1")):
+            changes = shift.get(key, [])
+            text = "; ".join(
+                f"{r['champion']}: {r['game1_count']}/{sample['game1_games']} → "
+                f"{r['later_count']}/{sample['later_games']} ({r['delta_pp']:+.1f} pts)"
+                for r in changes
+            ) or "None in this sample"
+            lines.append(f"{label}: {text}.")
+        pivot_sample = shift["pivot_sample"]
+        lines.append(f"Role pivots: after the usual role pick was selected earlier in the series; "
+                     f"{pivot_sample['games']} games across {pivot_sample['series']} series. "
+                     f"{pivot_sample['rules_summary']}" + (" Small sample." if pivot_sample.get("low_sample") else ""))
+        pivots = shift.get("role_pivots", [])
+        if pivots:
+            for row in pivots:
+                replacements = ", ".join(f"{r['champion']} {r['count']}/{row['n']}" for r in row["replacements"])
+                lines.append(f"{row['role']} (usual: {row['from']}): {replacements}"
+                             + (" · Small sample" if row.get("low_sample") else ""))
+        else:
+            lines.append("No observed role pivots." if not pivot_sample["games"] else
+                         "No roles have at least 3 observed games.")
+        sections.append(("Late-Series Shift & Role Pivots", lines))
+    return sections
 
 
 def render_brief_markdown(brief: dict) -> str:
@@ -96,6 +153,10 @@ def render_brief_markdown(brief: dict) -> str:
         lines.append("- **Opponent Most Picked:** " + ", ".join(
             f"{p['champion']} ({p['count']}/{p['n']}, {round(p['rate'] * 100)}%)" for p in picks
         ))
+
+    for heading, items in scouting_sections(brief):
+        lines.extend(["", f"## {heading}"])
+        lines.extend(f"- {item}" for item in items)
 
     lines.extend(["", "## 2. Fearless Pool Depth & Role Pinch Alerts"])
     hm = brief.get("pool_heatmap", {})
